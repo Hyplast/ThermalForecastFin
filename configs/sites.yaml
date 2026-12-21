@@ -1,0 +1,71 @@
+domain:
+  crs: "EPSG:3067"
+  core_box:
+    # Shifted ~25 km north of Jokioinen (60.814 N) so Jamijarvi (EFJM) sits cleanly inside
+    center_lat: 61.00
+    center_lon: 23.50
+    width_km: 200
+    height_km: 200
+  upwind_box:
+    center_lat: 61.00
+    center_lon: 23.50
+    width_km: 400
+    height_km: 400
+
+radiosonde:
+  name: "Jokioinen"
+  wmo_id: "02963"
+  fmisid: 101104
+  lat: 60.814
+  lon: 23.500
+  elev_m: 104
+
+sites:
+  EFRY:
+    name: "Rayskala"
+    lat: 60.7447
+    lon: 24.1078
+    elev_m: 124
+    runways_deg: [80, 260, 120, 300]
+  EFIK:
+    name: "Kiikala"
+    lat: 60.4625
+    lon: 23.6525
+    elev_m: 116
+    runways_deg: [140, 320]
+  EFOP:
+    name: "Oripaa"
+    lat: 60.8794
+    lon: 22.7461
+    elev_m: 95
+    runways_deg: [140, 320]
+  EFJM:
+    name: "Jamijarvi"
+    lat: 61.7789
+    lon: 22.7164
+    elev_m: 154
+    runways_deg: [90, 270, 150, 330]
+  EFNU:
+    name: "Nummela"
+    lat: 60.3339
+    lon: 24.2964
+    elev_m: 112
+    runways_deg: [90, 270, 40, 220]
+  EFHV:
+    name: "Hyvinkaa"
+    lat: 60.6544
+    lon: 24.8811
+    elev_m: 131
+    runways_deg: [40, 220, 120, 300]
+  KARK:
+    name: "Karkola"
+    lat: 60.8638
+    lon: 25.1426
+    elev_m: 86
+    runways_deg: [90, 270, 180, 360]
+  EFTS:
+    name: "Teisko"
+    lat: 61.7763
+    lon: 24.0353
+    elev_m: 157
+    runways_deg: [90, 270]

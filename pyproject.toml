@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "thermal-forecast"
+version = "0.1.0"
+description = "Local paragliding & winch-tow thermal forecasting sandbox for southern Finland (Jokioinen)"
+requires-python = ">=3.11"
+dependencies = [
+    "fmiopendata",
+    "metpy",
+    "xarray",
+    "netCDF4",
+    "scipy",
+    "matplotlib",
+    "numpy",
+    "pandas",
+    "pyarrow",
+    "pyproj",
+    "PyYAML",
+    "requests",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+ml = ["lightgbm", "scikit-learn", "joblib"]
+
+[project.scripts]
+thermal-smoke = "thermal_forecast.cli:main"
+thermal-forecast = "thermal_forecast.cli:forecast_main"
+thermal-index-igc = "thermal_forecast.cli:index_igc_main"
+thermal-build-dataset = "thermal_forecast.cli:build_dataset_main"
+thermal-train-ml = "thermal_forecast.cli:train_ml_main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,73 @@
+name: Daily Thermal Forecast (ennuste.dronehinaus.eu)
+
+on:
+  schedule:
+    # 06:30 EEST (05:30 EET) — morning briefing
+    - cron: "30 3 * * *"
+    # 12:30 EEST (11:30 EET) — midday refresh with newer MEPS run
+    - cron: "30 9 * * *"
+  workflow_dispatch:
+    inputs:
+      forecast_date:
+        description: "Optional forecast date (YYYY-MM-DD); blank = auto (today before 13Z, tomorrow 13Z+)"
+        required: false
+        default: ""
+      step_min:
+        description: "Forecast time step in minutes (60 or 120)"
+        required: false
+        default: "120"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: thermal-forecast-deploy
+  cancel-in-progress: true
+
+env:
+  CF_PAGES_PROJECT: ennuste-dronehinaus-eu
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: pyproject.toml
+
+      - name: Install package with ML dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[ml]"
+
+      - name: Generate daylight thermal forecast map
+        env:
+          FORECAST_DATE: ${{ inputs.forecast_date }}
+          STEP_MIN: ${{ inputs.step_min || '120' }}
+        run: |
+          ARGS="--forecast --step-min ${STEP_MIN}"
+          if [ -n "${FORECAST_DATE}" ]; then
+            ARGS="${ARGS} --date ${FORECAST_DATE}"
+          fi
+          python -m thermal_forecast.cli ${ARGS}
+
+      - name: Stage static site for ennuste.dronehinaus.eu
+        run: |
+          mkdir -p site
+          cp outputs/thermal_map.html site/index.html
+          ls -lh site/index.html
+
+      - name: Deploy to Cloudflare Pages (ennuste.dronehinaus.eu)
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=${{ env.CF_PAGES_PROJECT }} --branch=main
