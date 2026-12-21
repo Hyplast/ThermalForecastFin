@@ -1,0 +1,156 @@
+{
+  "type": "FeatureCollection",
+  "name": "Finland_Southern_Airspace_Reference",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "EFHK Helsinki CTR",
+        "type": "CTR",
+        "lower_ft": 0,
+        "lower_m": 0,
+        "upper_ft": 1500,
+        "note": "Reference only — verify active airspace/NOTAM at sky.fintraffic.fi"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[24.66, 60.20], [25.25, 60.20], [25.30, 60.38], [24.96, 60.48], [24.60, 60.42], [24.66, 60.20]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "EFHK Helsinki TMA (West/North Sector)",
+        "type": "TMA",
+        "lower_ft": 1500,
+        "lower_m": 457,
+        "upper_ft": 9500,
+        "note": "Reference only (stepped 1500-2500 ft floor) — verify at sky.fintraffic.fi"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[24.10, 60.12], [25.45, 60.12], [25.55, 60.72], [24.60, 60.78], [24.05, 60.52], [24.10, 60.12]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "EFTP Tampere CTR",
+        "type": "CTR",
+        "lower_ft": 0,
+        "lower_m": 0,
+        "upper_ft": 2000,
+        "note": "Reference only — verify active airspace/NOTAM at sky.fintraffic.fi"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[23.38, 61.33], [23.82, 61.33], [23.88, 61.51], [23.42, 61.53], [23.33, 61.42], [23.38, 61.33]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "EFTP Tampere TMA",
+        "type": "TMA",
+        "lower_ft": 2000,
+        "lower_m": 610,
+        "upper_ft": 9500,
+        "note": "Reference only (stepped 2000-2500 ft floor) — verify at sky.fintraffic.fi"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[23.00, 61.15], [24.20, 61.15], [24.28, 61.72], [23.08, 61.76], [22.92, 61.42], [23.00, 61.15]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "EFTU Turku CTR",
+        "type": "CTR",
+        "lower_ft": 0,
+        "lower_m": 0,
+        "upper_ft": 1500,
+        "note": "Reference only — verify active airspace/NOTAM at sky.fintraffic.fi"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[22.02, 60.41], [22.50, 60.41], [22.52, 60.62], [22.05, 60.63], [21.98, 60.50], [22.02, 60.41]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "EFTU Turku TMA",
+        "type": "TMA",
+        "lower_ft": 1500,
+        "lower_m": 457,
+        "upper_ft": 9500,
+        "note": "Reference only (stepped 1500-2500 ft floor) — verify at sky.fintraffic.fi"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[21.65, 60.22], [22.85, 60.22], [22.90, 60.78], [21.72, 60.80], [21.60, 60.48], [21.65, 60.22]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "EFRY Rayskala Gliding Sector",
+        "type": "GLIDING",
+        "lower_ft": 0,
+        "lower_m": 0,
+        "upper_ft": 5500,
+        "note": "Typical soaring/winch area — verify AUP/NOTAM at sky.fintraffic.fi"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[23.95, 60.66], [24.28, 60.66], [24.28, 60.83], [23.95, 60.83], [23.95, 60.66]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "EFJM Jamijarvi Gliding Sector",
+        "type": "GLIDING",
+        "lower_ft": 0,
+        "lower_m": 0,
+        "upper_ft": 5500,
+        "note": "Typical soaring/winch area — verify AUP/NOTAM at sky.fintraffic.fi"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[22.55, 61.70], [22.90, 61.70], [22.90, 61.86], [22.55, 61.86], [22.55, 61.70]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "EFOP Oripaa Gliding Sector",
+        "type": "GLIDING",
+        "lower_ft": 0,
+        "lower_m": 0,
+        "upper_ft": 4500,
+        "note": "Typical soaring/winch area — verify AUP/NOTAM at sky.fintraffic.fi"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[22.62, 60.81], [22.88, 60.81], [22.88, 60.95], [22.62, 60.95], [22.62, 60.81]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "EFIK Kiikala Gliding Sector",
+        "type": "GLIDING",
+        "lower_ft": 0,
+        "lower_m": 0,
+        "upper_ft": 4500,
+        "note": "Typical soaring/winch area — verify AUP/NOTAM at sky.fintraffic.fi"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[23.52, 60.40], [23.80, 60.40], [23.80, 60.53], [23.52, 60.53], [23.52, 60.40]]]
+      }
+    }
+  ]
+}

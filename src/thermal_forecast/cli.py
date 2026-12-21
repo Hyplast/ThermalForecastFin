@@ -11,7 +11,11 @@ import numpy as np
 import pandas as pd
 
 from thermal_forecast.config import REPO_ROOT, core_box_bounds_epsg3067, load_config
-from thermal_forecast.ingest.aws import fetch_aws_observations, verify_meps_against_aws
+from thermal_forecast.ingest.aws import (
+    fetch_aws_observations,
+    fetch_regional_surface_state,
+    verify_meps_against_aws,
+)
 from thermal_forecast.ingest.corine import fetch_or_load_corine_bowen
 from thermal_forecast.ingest.ensemble import fetch_meps_ensemble_spread
 from thermal_forecast.ingest.igc import build_igc_catalog, scan_igc_zips
@@ -31,6 +35,7 @@ from thermal_forecast.ingest.meps import (
 )
 from thermal_forecast.ingest.sounding import fetch_latest_jokioinen_sounding, iso_z
 from thermal_forecast.ml.dataset import build_historical_soaring_dataset, extract_ml_features
+from thermal_forecast.ml.meps_bias_trainer import train_meps_leadtime_bias_model
 from thermal_forecast.ml.quantile_model import predict_quantiles, train_quantile_models
 from thermal_forecast.ml.surface_bias import apply_surface_bias_to_fields, fit_surface_bias_offsets
 from thermal_forecast.physics.grid2d import attach_ml_2d_fields, compute_2d_thermal_fields
@@ -146,6 +151,7 @@ def _run_daylight_forecast(
     step_min: int = 120,
     skip_ensemble: bool = False,
     force_refresh: bool = False,
+    skip_aws: bool = False,
 ) -> None:
     fdate = select_daylight_forecast_date(explicit_date=explicit_date)
     origins = discover_meps_runs(HYBRID_QUERY)
@@ -192,11 +198,23 @@ def _run_daylight_forecast(
     except Exception as exc:
         print(f"[CORINE 2024] Unavailable ({exc}); falling back to uniform Bowen ratio.")
 
+    surf_state = {"snow_median_cm": None, "rain_7d_median_mm": None, "soil_bowen_mult": 1.0}
+    if not skip_aws:
+        surf_state = fetch_regional_surface_state(dt.datetime.now(dt.timezone.utc))
+        print(
+            f"[Surface State] Snow={surf_state['snow_median_cm']} cm | "
+            f"7d Rain={surf_state['rain_7d_median_mm']} mm | "
+            f"Soil Bowen×{surf_state['soil_bowen_mult']:.2f}"
+        )
+
     fields_2d = compute_2d_thermal_fields(
         hyb_nc,
         sfc_nc,
+        snow_cm=surf_state["snow_median_cm"],
         bowen_2d=corine["bowen_2d"] if corine else None,
         water_frac_2d=corine["water_frac_2d"] if corine else None,
+        soil_bowen_mult=surf_state["soil_bowen_mult"],
+        rain_7d_mm=surf_state["rain_7d_median_mm"],
     )
     bias_offsets = fit_surface_bias_offsets(proc_dir / "aws_bias_log.parquet")
     apply_surface_bias_to_fields(fields_2d, bias_offsets)
@@ -251,6 +269,7 @@ def _run_daylight_forecast(
         shear_600m_ms=mid_diag["shear_600m_ms"],
         ml_forecast=ml_forecast,
         ensemble_spread=ensemble_spread,
+        airspace_geojson=REPO_ROOT / "configs" / "airspace_finland.geojson",
     )
 
     print(f"\n[Daylight Summary — {fdate.isoformat()}, {len(fields_2d['valid_times'])} frames]")
@@ -320,6 +339,7 @@ def _run_replay(cfg, proc_dir: Path, out_dir: Path, date_str: str) -> None:
         igc_parquet=proc_dir / "igc_jokioinen_catalog.parquet",
         shear_600m_ms=obs_diag["shear_600m_ms"],
         ml_forecast=ml_forecast,
+        airspace_geojson=REPO_ROOT / "configs" / "airspace_finland.geojson",
     )
 
     peak_w = max(float(np.nanmax(f["w_star_ms"])) for f in fields_2d["steps"])
@@ -388,6 +408,7 @@ def main() -> None:
     parser.add_argument("--non-flying-days", type=int, default=0, help="Sample Apr-Sep 0-flight days for flyability classifier")
     parser.add_argument("--batch-limit", type=int, default=0, help="Max new days fetched per --build-dataset invocation (0=all, auto-paced)")
     parser.add_argument("--train-ml", action="store_true", help="Train Quantile LightGBM models with LOYO CV")
+    parser.add_argument("--train-meps-bias", action="store_true", help="Train MEPS lead-time residual bias model from non-leaky Jokioinen logs")
     parser.add_argument("--upwind", action="store_true", help="Also download/cache the 400x400 km upwind surface crop")
     parser.add_argument("--skip-aws", action="store_true", help="Skip live multi-station FMI AWS verification")
     parser.add_argument("--skip-ensemble", action="store_true", help="Skip MET Norway THREDDS 30-member ensemble spread fetch")
@@ -412,7 +433,15 @@ def main() -> None:
             step_min=args.step_min,
             skip_ensemble=args.skip_ensemble,
             force_refresh=args.force_refresh,
+            skip_aws=args.skip_aws,
         )
+        return
+    if args.train_meps_bias:
+        res = train_meps_leadtime_bias_model(
+            proc_dir / "jokioinen_bias_log.parquet",
+            proc_dir / "models" / "meps_bias_lgbm.joblib",
+        )
+        print(f"[MEPS Bias Trainer] {res}")
         return
     if args.index_igc:
         _run_igc_index(cfg, proc_dir)
@@ -761,6 +790,7 @@ def main() -> None:
         shear_600m_ms=meps_diag["shear_600m_ms"],
         ml_forecast=ml_forecast,
         ensemble_spread=ensemble_spread,
+        airspace_geojson=REPO_ROOT / "configs" / "airspace_finland.geojson",
     )
     print(f"[Plots] Skew-T  -> {skewt_png.relative_to(REPO_ROOT)}")
     print(f"        Spatial -> {spatial_png.relative_to(REPO_ROOT)}")

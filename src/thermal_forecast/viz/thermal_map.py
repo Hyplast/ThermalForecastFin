@@ -303,6 +303,7 @@ def build_thermal_map_html(
     shear_600m_ms: float = float("nan"),
     ml_forecast: dict[str, Any] | None = None,
     ensemble_spread: dict[str, Any] | None = None,
+    airspace_geojson: Path | None = None,
 ) -> Path:
     """Write a self-contained interactive Leaflet HTML thermal map with site meteograms."""
     output_html.parent.mkdir(parents=True, exist_ok=True)
@@ -442,6 +443,27 @@ def build_thermal_map_html(
         sw_med = float(np.nanmedian(f["sw_wm2"])) if np.isfinite(f["sw_wm2"]).any() else 0.0
         w_max = float(np.nanmax(f["w_star_ms"])) if np.isfinite(f["w_star_ms"]).any() else 0.0
         tcc_med = float(np.nanmedian(f["tcc_pct"])) if np.isfinite(f["tcc_pct"]).any() else 0.0
+        # Compact 41x41 probe grid ([::2, ::2]) for click-anywhere inspection
+        pr_step = max(1, len(y_m) // 40)
+        def _q(arr: np.ndarray | None, dec: int = 1) -> list[list[float | None]]:
+            if arr is None:
+                return []
+            sub = arr[::pr_step, ::pr_step]
+            return [[round(float(v), dec) if math.isfinite(float(v)) else None for v in row] for row in sub]
+
+        probe_frame = {
+            "w": _q(f.get("w_star_ms"), 2),
+            "zi": _q(f.get("zi_m_agl"), 0),
+            "lcl": _q(f.get("lcl_m_agl"), 0),
+            "spd": _q(f.get("wind_speed_ms"), 1),
+            "gust": _q(f.get("wind_gust_ms"), 1),
+            "tcc": _q(f.get("tcc_pct"), 0),
+            "sky": _q(f.get("cu_sky_code"), 0),
+            "od": _q(f.get("od_risk_pct"), 0),
+            "mtop": _q(f.get("ml_thermal_top_m"), 0),
+            "mcl": _q(f.get("ml_pg_climb_ms"), 2),
+            "mfly": _q(f.get("ml_flyability_pct"), 0),
+        }
         frames.append(
             {
                 "valid_utc": iso_z(valid_dt),
@@ -454,6 +476,7 @@ def build_thermal_map_html(
                 "overlays": overlays,
                 "vectors": vectors,
                 "sites": site_cards,
+                "probe": probe_frame,
             }
         )
 
@@ -483,6 +506,17 @@ def build_thermal_map_html(
         skewt_b64 = "data:image/png;base64," + base64.b64encode(skewt_png.read_bytes()).decode("ascii")
 
     hotspots = _aggregate_igc_hotspots(igc_parquet)
+    airspace_data: dict[str, Any] = {}
+    if airspace_geojson is not None and airspace_geojson.exists():
+        airspace_data = json.loads(airspace_geojson.read_text(encoding="utf-8"))
+
+    pr_step = max(1, len(y_m) // 40)
+    b_src = fields_2d.get("bowen_2d")
+    bowen_probe = (
+        [[round(float(v), 2) if math.isfinite(float(v)) else None for v in row] for row in b_src[::pr_step, ::pr_step]]
+        if b_src is not None
+        else []
+    )
 
     payload = _clean_json(
         {
@@ -491,6 +525,11 @@ def build_thermal_map_html(
             "bounds": bounds,
             "bowen": fields_2d.get("effective_bowen_ratio"),
             "snow_cm": fields_2d.get("snow_cm"),
+            "rain_7d_mm": fields_2d.get("rain_7d_mm"),
+            "soil_bowen_mult": fields_2d.get("soil_bowen_mult", 1.0),
+            "bowen_probe": bowen_probe,
+            "sky_labels": CU_SKY_LABELS,
+            "airspace": airspace_data,
             "radiosonde": {
                 "name": radiosonde_cfg.name,
                 "wmo_id": radiosonde_cfg.wmo_id,
@@ -667,6 +706,8 @@ def build_thermal_map_html(
     <label class="toggle-row"><input type="checkbox" id="chk-wind" checked /> 10 m Wind Arrows</label>
     <label class="toggle-row"><input type="checkbox" id="chk-sites" checked /> Winch-Tow Airfields</label>
     <label class="toggle-row"><input type="checkbox" id="chk-igc" /> IGC Thermal Hotspots (2021–2026)</label>
+    <label class="toggle-row"><input type="checkbox" id="chk-radar" /> Live FMI Rain Radar</label>
+    <label class="toggle-row"><input type="checkbox" id="chk-airspace" /> Finnish Airspace (TMA / CTR)</label>
     <div id="stats-pill"></div>
     <button class="action-btn" id="btn-skewt">📊 Skew-T & AWS Verification</button>
   </div>
@@ -738,6 +779,32 @@ def build_thermal_map_html(
     const windGroup = L.layerGroup().addTo(map);
     const siteGroup = L.layerGroup().addTo(map);
     const igcGroup = L.layerGroup();
+    const radarLayer = L.tileLayer.wms("https://openwms.fmi.fi/geoserver/Radar/wms", {{
+      layers: "Radar:suomi_rr_eureffin",
+      format: "image/png",
+      transparent: true,
+      opacity: 0.72,
+      attribution: "FMI Rain Radar"
+    }});
+    const airspaceGroup = L.layerGroup();
+    if (DATA.airspace && DATA.airspace.features) {{
+      L.geoJSON(DATA.airspace, {{
+        style: feat => {{
+          const tp = (feat.properties && feat.properties.type) || "";
+          if (tp === "CTR") return {{ color: "#ef4444", weight: 2, dashArray: "5,4", fillColor: "#ef4444", fillOpacity: 0.12 }};
+          if (tp === "TMA") return {{ color: "#d946ef", weight: 1.6, fillColor: "#d946ef", fillOpacity: 0.06 }};
+          return {{ color: "#06b6d4", weight: 1.6, dashArray: "4,3", fillColor: "#06b6d4", fillOpacity: 0.08 }};
+        }},
+        onEachFeature: (feat, layer) => {{
+          const p = feat.properties || {{}};
+          layer.bindPopup(
+            `<b>${{p.name || "Airspace"}}</b> (${{p.type || ""}})<br/>` +
+            `Floor: <b>${{p.lower_ft != null ? p.lower_ft + " ft (" + p.lower_m + " m)" : "SFC"}}</b> • Ceiling: <b>${{p.upper_ft || ""}} ft</b><br/>` +
+            `<span style="font-size:10px;color:#94a3b8;">${{p.note || ""}}</span>`
+          );
+        }}
+      }}).addTo(airspaceGroup);
+    }}
 
     const rs = DATA.radiosonde;
     L.circleMarker([rs.lat, rs.lon], {{
@@ -942,9 +1009,11 @@ def build_thermal_map_html(
         const sb = DATA.surface_bias;
         biasHtml = `<br/><span style="color:#94a3b8;font-size:10px;">AWS corr (n=${{sb.n_obs}}): T ${{(-sb.t2m_bias_c).toFixed(2)}}°C, Gust ${{(-sb.gust_bias_ms).toFixed(2)}} m/s</span>`;
       }}
+      const rainTxt = DATA.rain_7d_mm != null ? ` • 7d Rain: <b>${{fmt(DATA.rain_7d_mm, " mm", 1)}}</b>` : "";
+      const soilTxt = DATA.soil_bowen_mult && DATA.soil_bowen_mult !== 1.0 ? ` (B×${{DATA.soil_bowen_mult.toFixed(2)}})` : "";
       document.getElementById("stats-pill").innerHTML =
         `SW med: <b>${{fmt(fr.sw_med, " W/m²", 0)}}</b> • TCC med: <b>${{fmt(fr.tcc_med, "%", 0)}}</b><br/>` +
-        `Max w*: <b>${{fmt(fr.w_max, " m/s", 2)}}</b> • Snow: <b>${{fmt(DATA.snow_cm, " cm", 1)}}</b><br/>` +
+        `Max w*: <b>${{fmt(fr.w_max, " m/s", 2)}}</b> • Snow: <b>${{fmt(DATA.snow_cm, " cm", 1)}}</b>${{rainTxt}}${{soilTxt}}<br/>` +
         `IGC catalog: <b>${{DATA.hotspots.reduce((a, b) => a + b.flights, 0)}}</b> binned flights` + mlHtml + ensHtml + biasHtml;
 
       windGroup.clearLayers();
@@ -1002,6 +1071,40 @@ def build_thermal_map_html(
     document.getElementById("chk-wind").onchange = e => e.target.checked ? map.addLayer(windGroup) : map.removeLayer(windGroup);
     document.getElementById("chk-sites").onchange = e => e.target.checked ? map.addLayer(siteGroup) : map.removeLayer(siteGroup);
     document.getElementById("chk-igc").onchange = e => e.target.checked ? map.addLayer(igcGroup) : map.removeLayer(igcGroup);
+    document.getElementById("chk-radar").onchange = e => e.target.checked ? map.addLayer(radarLayer) : map.removeLayer(radarLayer);
+    document.getElementById("chk-airspace").onchange = e => e.target.checked ? map.addLayer(airspaceGroup) : map.removeLayer(airspaceGroup);
+
+    map.on("click", e => {{
+      const [[minLat, minLon], [maxLat, maxLon]] = DATA.bounds;
+      const la = e.latlng.lat, lo = e.latlng.lng;
+      if (la < minLat || la > maxLat || lo < minLon || lo > maxLon) return;
+      const fr = DATA.frames[activeFrame];
+      const pr = fr.probe;
+      if (!pr || !pr.w || !pr.w.length) return;
+      const ny = pr.w.length, nx = pr.w[0].length;
+      const iy = Math.max(0, Math.min(ny - 1, Math.round(((la - minLat) / (maxLat - minLat)) * (ny - 1))));
+      const ix = Math.max(0, Math.min(nx - 1, Math.round(((lo - minLon) / (maxLon - minLon)) * (nx - 1))));
+      const skyCode = pr.sky && pr.sky[iy] ? pr.sky[iy][ix] : 0;
+      const skyLbl = (DATA.sky_labels && DATA.sky_labels[String(skyCode)]) || "n/a";
+      const bv = (DATA.bowen_probe && DATA.bowen_probe[iy]) ? DATA.bowen_probe[iy][ix] : null;
+      const mtop = (pr.mtop && pr.mtop[iy]) ? pr.mtop[iy][ix] : null;
+      const mcl = (pr.mcl && pr.mcl[iy]) ? pr.mcl[iy][ix] : null;
+      const mfly = (pr.mfly && pr.mfly[iy]) ? pr.mfly[iy][ix] : null;
+      L.popup()
+        .setLatLng(e.latlng)
+        .setContent(
+          `<b>Point Probe</b> (${{la.toFixed(3)}}°N, ${{lo.toFixed(3)}}°E)<table class="popup-table">` +
+          `<tr><td>Sky Type</td><td>${{skyLbl}}</td></tr>` +
+          `<tr><td>w* / Top zi</td><td>${{fmt(pr.w[iy][ix], " m/s", 2)}} / ${{fmt(pr.zi[iy][ix], " m", 0)}}</td></tr>` +
+          `<tr><td>LCL / TCC</td><td>${{fmt(pr.lcl[iy][ix], " m", 0)}} / ${{fmt(pr.tcc[iy][ix], "%", 0)}}</td></tr>` +
+          `<tr><td>Wind / Gust</td><td>${{fmt(pr.spd[iy][ix], " m/s", 1)}} / ${{fmt(pr.gust[iy][ix], " m/s", 1)}}</td></tr>` +
+          `<tr><td>OD / Bowen</td><td>${{fmt(pr.od[iy][ix], "%", 0)}} / ${{fmt(bv, "", 2)}}</td></tr>` +
+          (mtop != null ? `<tr><td>ML Top / Climb</td><td>${{fmt(mtop, " m", 0)}} / ${{fmt(mcl, " m/s", 2)}}</td></tr>` : "") +
+          (mfly != null ? `<tr><td>ML Flyability</td><td>${{fmt(mfly, "%", 0)}}</td></tr>` : "") +
+          `</table>`
+        )
+        .openOn(map);
+    }});
 
     let timer = null;
     const playBtn = document.getElementById("playbtn");

@@ -183,3 +183,72 @@ def verify_meps_against_aws(
         combined.to_parquet(out_parquet, index=False)
 
     return ver_df
+
+
+def soil_bowen_multiplier(rain_7d_mm: float | None) -> float:
+    """Scale boreal Bowen ratio by 7-day antecedent rainfall (dry heats faster, wet cools)."""
+    if rain_7d_mm is None or not np.isfinite(rain_7d_mm):
+        return 1.0
+    r = float(rain_7d_mm)
+    if r < 5.0:
+        return 1.15
+    if r < 20.0:
+        return 1.00
+    if r < 45.0:
+        return 0.80
+    return 0.65
+
+
+def fetch_regional_surface_state(
+    target_time_utc: dt.datetime,
+    bbox_lonlat: tuple[float, float, float, float] = (21.5, 60.05, 25.39, 61.93),
+) -> dict[str, Any]:
+    """Fetch regional median AWS snow depth (cm) and 7-day rainfall (mm) for Bowen scaling."""
+    snow_median_cm: float | None = None
+    rain_7d_median_mm: float | None = None
+
+    try:
+        aws_df = fetch_aws_observations(target_time_utc, bbox_lonlat=bbox_lonlat, window_hours=3)
+        if not aws_df.empty and "snow_depth_cm" in aws_df.columns:
+            sv = aws_df["snow_depth_cm"].dropna()
+            sv = sv[sv >= 0.0]
+            if not sv.empty:
+                snow_median_cm = float(sv.median())
+    except Exception:
+        pass
+
+    try:
+        end_dt = to_utc(target_time_utc)
+        start_dt = end_dt - dt.timedelta(days=7)
+        bbox_str = ",".join(f"{v:.2f}" for v in bbox_lonlat)
+        resp = download_stored_query(
+            "fmi::observations::weather::daily::multipointcoverage",
+            args=[
+                f"bbox={bbox_str}",
+                f"starttime={iso_z(start_dt)}",
+                f"endtime={iso_z(end_dt)}",
+            ],
+        )
+        station_totals: dict[str, float] = {}
+        for _, st_map in resp.data.items():
+            for st_name, params in st_map.items():
+                item = params.get("Precipitation amount") or params.get("rrday")
+                if not item:
+                    continue
+                try:
+                    val = float(item["value"])
+                except Exception:
+                    continue
+                # FMI encodes trace/no-rain daily precipitation as -1 on some stations
+                if np.isfinite(val):
+                    station_totals[st_name] = station_totals.get(st_name, 0.0) + max(0.0, val)
+        if station_totals:
+            rain_7d_median_mm = float(np.median(list(station_totals.values())))
+    except Exception:
+        pass
+
+    return {
+        "snow_median_cm": snow_median_cm,
+        "rain_7d_median_mm": rain_7d_median_mm,
+        "soil_bowen_mult": soil_bowen_multiplier(rain_7d_median_mm),
+    }

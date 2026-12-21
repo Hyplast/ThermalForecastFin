@@ -166,6 +166,8 @@ def compute_2d_thermal_fields(
     pg_sink_ms: float = 1.05,
     bowen_2d: np.ndarray | None = None,
     water_frac_2d: np.ndarray | None = None,
+    soil_bowen_mult: float = 1.0,
+    rain_7d_mm: float | None = None,
 ) -> dict[str, Any]:
     """Compute 2D thermal forecast grids across all timesteps in the cached NetCDF pair."""
     has_snow = snow_cm is not None and np.isfinite(snow_cm) and snow_cm > 2.0
@@ -338,10 +340,12 @@ def compute_2d_thermal_fields(
                 shear_600 = np.full_like(t2m_c, np.nan)
 
             if bowen_2d is not None and bowen_2d.shape == t2m_c.shape:
-                b_grid = np.minimum(bowen_2d, 0.15) if has_snow else bowen_2d
+                scaled_b = bowen_2d * float(soil_bowen_mult)
+                b_grid = np.minimum(scaled_b, 0.15) if has_snow else scaled_b
                 static_b = bowen_2d
             else:
-                b_grid = np.full_like(t2m_c, eff_bowen_scalar, dtype=float)
+                scaled_scalar = eff_bowen_scalar * float(soil_bowen_mult)
+                b_grid = np.full_like(t2m_c, min(scaled_scalar, 0.15) if has_snow else scaled_scalar, dtype=float)
                 static_b = b_grid
 
             if water_frac_2d is not None and water_frac_2d.shape == t2m_c.shape:
@@ -409,10 +413,12 @@ def compute_2d_thermal_fields(
         "lon": lon,
         "bounds": bounds,
         "y_ascending": bool(y_m[-1] > y_m[0]) if len(y_m) > 1 else True,
-        "effective_bowen_ratio": float(np.nanmean(out_bowen_2d)) if not has_snow else float(np.nanmean(np.minimum(out_bowen_2d, 0.15))),
+        "effective_bowen_ratio": float(np.nanmean(out_bowen_2d * float(soil_bowen_mult))) if not has_snow else float(np.nanmean(np.minimum(out_bowen_2d * float(soil_bowen_mult), 0.15))),
         "bowen_2d": out_bowen_2d,
         "water_frac_2d": out_water_2d,
         "snow_cm": snow_cm,
+        "soil_bowen_mult": float(soil_bowen_mult),
+        "rain_7d_mm": rain_7d_mm,
         "steps": timesteps_data,
     }
 
