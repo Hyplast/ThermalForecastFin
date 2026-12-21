@@ -13,6 +13,7 @@ from pyproj import Transformer
 from thermal_forecast.config import ProjectConfig, core_box_bounds_epsg3067, latlon_to_epsg3067
 from thermal_forecast.ingest.sounding import fetch_sounding_for_window, iso_z, to_utc
 from thermal_forecast.ml.dataset import extract_ml_features
+from thermal_forecast.physics.grid2d import compute_cumulus_regime_2d
 from thermal_forecast.physics.thermo import compute_profile_diagnostics
 from thermal_forecast.viz.maps import compute_convergence_1e4
 
@@ -90,8 +91,8 @@ def _compute_zi_against_sounding(
     snd_z_agl_m: np.ndarray,
     lcl_m_agl: np.ndarray,
     parcel_excess_k: float = 0.5,
-) -> np.ndarray:
-    """Compute 2D dry convective top zi (m AGL) vs a single radiosonde theta(z) profile."""
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute 2D dry convective top (zi_capped, zi_raw) vs a single radiosonde theta(z) profile."""
     ok = np.isfinite(snd_p_hpa) & np.isfinite(snd_t_c) & np.isfinite(snd_z_agl_m)
     p = snd_p_hpa[ok]
     t = snd_t_c[ok]
@@ -117,7 +118,7 @@ def _compute_zi_against_sounding(
         active = active & buoyant
         if not np.any(active):
             break
-    return np.minimum(zi, lcl_m_agl)
+    return np.minimum(zi, lcl_m_agl), zi
 
 
 def build_replay_fields(
@@ -239,7 +240,7 @@ def build_replay_fields(
         sw_wm2 = sw_clear * (1.0 - 0.65 * (tcc_pct / 100.0) ** 2)
 
         lcl_m = np.maximum(0.0, 125.0 * (t2m_c - td2m_c))
-        zi_m = _compute_zi_against_sounding(t2m_c, p_sfc_hpa, obs["p_hpa"], obs["t_c"], snd_z_agl, lcl_m)
+        zi_m, zi_raw_m = _compute_zi_against_sounding(t2m_c, p_sfc_hpa, obs["p_hpa"], obs["t_c"], snd_z_agl, lcl_m)
 
         snow_med = float(np.median(snow_samples)) if snow_samples else 0.0
         b_grid = np.minimum(bowen_2d, 0.15) if snow_med > 2.0 else bowen_2d
@@ -250,6 +251,16 @@ def build_replay_fields(
         w_star = np.cbrt(np.maximum(0.0, (9.80665 / 288.0) * buoy_flux * zi_m))
         pg_climb = np.maximum(0.0, 0.45 * w_star - pg_sink_ms)
         conv = compute_convergence_1e4(u10, v10, x_m, y_m)
+        cu_sky = compute_cumulus_regime_2d(
+            w_star,
+            zi_raw_m,
+            lcl_m,
+            tcc_pct,
+            np.zeros((ny, nx), dtype=float),
+            tcc_pct,
+            np.zeros((ny, nx), dtype=float),
+            np.full((ny, nx), obs_feats["dd_850hpa_c"]),
+        )
 
         valid_times.append(vt)
         steps.append(
@@ -260,10 +271,12 @@ def build_replay_fields(
                 "v10_ms": v10,
                 "wind_speed_ms": spd10,
                 "wind_gust_ms": gust10,
+                "cu_sky_code": cu_sky,
                 "tcc_pct": tcc_pct,
                 "sw_wm2": sw_wm2,
                 "lcl_m_agl": lcl_m,
                 "zi_m_agl": zi_m,
+                "zi_raw_m_agl": zi_raw_m,
                 "w_star_ms": w_star,
                 "pg_climb_ms": pg_climb,
                 "convergence_1e4": conv,

@@ -135,6 +135,6 @@ def test_build_thermal_map_html_contains_valid_json_and_sites(tmp_path: Path) ->
     assert m is not None
     data = json.loads(m.group(1))
     layer_keys = {l["key"] for l in data["layers"]}
-    assert layer_keys == {"w_star", "zi", "lcl", "convergence", "gust", "tcc", "bowen", "od_risk"}
+    assert layer_keys == {"w_star", "zi", "lcl", "convergence", "gust", "tcc", "bowen", "od_risk", "cu_sky"}
     site_icaos = {s["icao"] for s in data["frames"][0]["sites"]}
     assert {"EFRY", "EFIK", "EFOP", "EFJM", "EFNU", "EFHV", "KARK", "EFTS"}.issubset(site_icaos)

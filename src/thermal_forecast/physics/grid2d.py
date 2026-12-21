@@ -33,6 +33,55 @@ def _select_nearest_level_2d(field_3d: np.ndarray, coord_3d: np.ndarray, target:
     return np.take_along_axis(field_3d, idx[None, :, :], axis=0)[0]
 
 
+CU_SKY_LABELS: dict[int, str] = {
+    0: "No Thermals",
+    1: "Blue / Dry",
+    2: "Cumulus (XC)",
+    3: "Spread-Out / OvC",
+    4: "OD / Showers",
+}
+CU_SKY_COLORS: list[str] = ["#64748b", "#38bdf8", "#22c55e", "#f59e0b", "#ef4444"]
+
+
+def compute_cumulus_regime_2d(
+    w_star_ms: np.ndarray,
+    zi_raw_m: np.ndarray,
+    lcl_m_agl: np.ndarray,
+    low_cloud_pct: np.ndarray,
+    mid_cloud_pct: np.ndarray,
+    tcc_pct: np.ndarray,
+    od_risk_pct: np.ndarray,
+    dd_850hpa_c: np.ndarray | None = None,
+) -> np.ndarray:
+    """Classify each 2D grid cell into 5 pilot-facing sky/cumulus regimes (0..4)."""
+    w = np.nan_to_num(w_star_ms, nan=0.0)
+    zi_r = np.nan_to_num(zi_raw_m, nan=0.0)
+    lcl = np.nan_to_num(lcl_m_agl, nan=9999.0)
+    lcc = np.nan_to_num(low_cloud_pct, nan=0.0)
+    mcc = np.nan_to_num(mid_cloud_pct, nan=0.0)
+    tcc = np.nan_to_num(tcc_pct, nan=0.0)
+    od = np.nan_to_num(od_risk_pct, nan=0.0)
+    dd850 = np.nan_to_num(dd_850hpa_c, nan=10.0) if dd_850hpa_c is not None else np.full_like(w, 10.0)
+
+    code = np.zeros(w.shape, dtype=np.int8)
+    conv = w >= 0.35
+    code[conv] = 1  # Blue / Dry thermals
+
+    has_cu = conv & ((zi_r >= lcl - 100.0) | ((lcc >= 12.0) & (zi_r >= lcl - 250.0)))
+    code[has_cu] = 2  # Fair-weather Cumulus (XC)
+
+    spread_out = conv & (
+        (lcc > 72.0)
+        | (mcc > 65.0)
+        | (tcc > 82.0)
+        | ((zi_r >= lcl - 100.0) & (dd850 < 2.0) & (lcc > 55.0))
+    )
+    code[spread_out] = 3  # Spread-Out / Overcast lid
+
+    code[od >= 45.0] = 4  # Overdevelopment / Showers (highest priority)
+    return code
+
+
 def compute_od_risk_2d(
     cape_jkg: np.ndarray,
     precip_mmh: np.ndarray,
@@ -75,8 +124,8 @@ def _compute_2d_dry_zi(
     t2m_c: np.ndarray,
     lcl_m_agl: np.ndarray,
     parcel_excess_k: float = 0.5,
-) -> np.ndarray:
-    """Compute 2D dry convective top zi (m AGL) where sfc parcel crosses env theta(z)."""
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute 2D dry convective top (zi_capped, zi_raw) in m AGL."""
     # Ensure bottom-up ordering (lowest median altitude first)
     med_z = np.nanmedian(z_hyb_agl_m, axis=(1, 2))
     if len(med_z) > 1 and med_z[0] > med_z[-1]:
@@ -105,8 +154,8 @@ def _compute_2d_dry_zi(
                 zi = np.where(crossed, np.maximum(0.0, z_cross), zi)
         active = active & buoyant
 
-    zi = np.where(np.isfinite(zi), zi, 0.0)
-    return np.minimum(zi, lcl_m_agl)
+    zi_raw = np.where(np.isfinite(zi), zi, 0.0)
+    return np.minimum(zi_raw, lcl_m_agl), zi_raw
 
 
 def compute_2d_thermal_fields(
@@ -143,6 +192,8 @@ def compute_2d_thermal_fields(
         s_pr_name = _find_name(ds_sfc.data_vars, ("precipitation_amount", "precipitationamount", "precipitation"))
         s_sw_name = _find_name(ds_sfc.data_vars, ("surface_downwelling_shortwave_flux", "shortwave_flux", "radiationglobal"))
         s_tcc_name = next((k for k in ds_sfc.data_vars if k.lower().startswith("cloud_area_fraction")), None)
+        s_lcc_name = _find_name(ds_sfc.data_vars, ("low_cloud_area_fraction", "lowcloudcover", "low_cloud_cover"))
+        s_mcc_name = _find_name(ds_sfc.data_vars, ("medium_cloud_area_fraction", "mediumcloudcover", "medium_cloud_cover"))
 
         h_p_name = _find_name(ds_hyb.data_vars, ("pressure", "air_pressure"), ("air_pressure_at_sea_level", "air_pressure"))
         h_t_name = _find_name(ds_hyb.data_vars, ("air_temperature", "temperature"), ("air_temperature",))
@@ -207,6 +258,20 @@ def compute_2d_thermal_fields(
             else:
                 tcc = np.full_like(t2m_c, np.nan)
 
+            if s_lcc_name:
+                lcc = np.asarray(ds_sfc[s_lcc_name].isel(time=si).values, dtype=float)
+                if np.isfinite(lcc).any() and np.nanmax(lcc) <= 1.05:
+                    lcc = lcc * 100.0
+            else:
+                lcc = np.zeros_like(t2m_c)
+
+            if s_mcc_name:
+                mcc = np.asarray(ds_sfc[s_mcc_name].isel(time=si).values, dtype=float)
+                if np.isfinite(mcc).any() and np.nanmax(mcc) <= 1.05:
+                    mcc = mcc * 100.0
+            else:
+                mcc = np.zeros_like(t2m_c)
+
             if s_sw_name:
                 sw = np.asarray(ds_sfc[s_sw_name].isel(time=si).values, dtype=float)
             else:
@@ -237,7 +302,7 @@ def compute_2d_thermal_fields(
             if "above_topography" not in h_z_name.lower() and np.any(np.isfinite(elev_m)):
                 z_hyb = np.maximum(0.0, z_hyb - elev_m[None, :, :])
 
-            zi_m = _compute_2d_dry_zi(p_hyb, t_hyb, z_hyb, p_sfc, t2m_c, lcl_m)
+            zi_m, zi_raw_m = _compute_2d_dry_zi(p_hyb, t_hyb, z_hyb, p_sfc, t2m_c, lcl_m)
 
             # Lightweight 2D upper-air features for batch ML grid inference
             t1500 = _select_nearest_level_2d(t_hyb, z_hyb, 1500.0)
@@ -293,6 +358,7 @@ def compute_2d_thermal_fields(
 
             conv = compute_convergence_1e4(u10, v10, x_m, y_m)
             od_risk = compute_od_risk_2d(cape_2d, precip_2d, lcl_m)
+            cu_sky = compute_cumulus_regime_2d(w_star, zi_raw_m, lcl_m, lcc, mcc, tcc, od_risk, dd_850)
 
             valid_times.append(valid_dt)
             timesteps_data.append(
@@ -306,10 +372,14 @@ def compute_2d_thermal_fields(
                     "cape_jkg": cape_2d,
                     "precip_mmh": precip_2d,
                     "od_risk_pct": od_risk,
+                    "cu_sky_code": cu_sky,
+                    "low_cloud_pct": lcc,
+                    "mid_cloud_pct": mcc,
                     "tcc_pct": tcc,
                     "sw_wm2": sw,
                     "lcl_m_agl": lcl_m,
                     "zi_m_agl": zi_m,
+                    "zi_raw_m_agl": zi_raw_m,
                     "w_star_ms": w_star,
                     "pg_climb_ms": pg_climb,
                     "convergence_1e4": conv,
@@ -357,10 +427,15 @@ def render_layer_png_b64(
 ) -> str:
     """Encode a 2D field as a north-up RGBA PNG data URI for Leaflet imageOverlay."""
     data = arr_2d[::-1, :] if y_ascending else arr_2d
-    cmap = matplotlib.colormaps[cmap_name]
-    span = max(1e-9, vmax - vmin)
-    norm = np.clip((data - vmin) / span, 0.0, 1.0)
-    rgba = (cmap(np.nan_to_num(norm, nan=0.0)) * 255.0).astype(np.uint8)
+    if cmap_name == "cu_sky_discrete":
+        cmap = matplotlib.colors.ListedColormap(CU_SKY_COLORS)
+        idx = np.clip(np.rint(np.nan_to_num(data, nan=0.0)).astype(int), 0, len(CU_SKY_COLORS) - 1)
+        rgba = (cmap(idx) * 255.0).astype(np.uint8)
+    else:
+        cmap = matplotlib.colormaps[cmap_name]
+        span = max(1e-9, vmax - vmin)
+        norm = np.clip((data - vmin) / span, 0.0, 1.0)
+        rgba = (cmap(np.nan_to_num(norm, nan=0.0)) * 255.0).astype(np.uint8)
     alpha = np.where(np.isfinite(data), int(round(np.clip(alpha_scale, 0.0, 1.0) * 255)), 0).astype(
         np.uint8
     )

@@ -14,7 +14,12 @@ import pytest
 from thermal_forecast.config import load_config
 from thermal_forecast.ml.dataset import FEATURE_COLS
 from thermal_forecast.ml.quantile_model import predict_quantiles_batch, train_quantile_models
-from thermal_forecast.physics.grid2d import attach_ml_2d_fields, compute_od_risk_2d
+from thermal_forecast.physics.grid2d import (
+    attach_ml_2d_fields,
+    compute_cumulus_regime_2d,
+    compute_od_risk_2d,
+    render_layer_png_b64,
+)
 from thermal_forecast.viz.thermal_map import build_thermal_map_html
 
 
@@ -131,3 +136,20 @@ def test_chunked_dataset_backfill_checkpointing(tmp_path: Path, monkeypatch: pyt
     assert out_pq.exists()
     assert len(df) == 8
     assert set(df["is_flyable"].unique()) == {1}
+
+
+def test_compute_cumulus_regime_2d_and_render() -> None:
+    w_star = np.array([0.1, 1.5, 2.0, 1.5, 2.5])
+    zi_raw = np.array([200.0, 1200.0, 1800.0, 1800.0, 2200.0])
+    lcl = np.array([1000.0, 1800.0, 1600.0, 1600.0, 1500.0])
+    lcc = np.array([10.0, 5.0, 35.0, 85.0, 60.0])
+    mcc = np.array([0.0, 0.0, 10.0, 30.0, 20.0])
+    tcc = np.array([20.0, 5.0, 40.0, 90.0, 70.0])
+    od = np.array([0.0, 0.0, 10.0, 10.0, 60.0])
+    dd850 = np.array([5.0, 8.0, 6.0, 1.0, 3.0])
+
+    codes = compute_cumulus_regime_2d(w_star, zi_raw, lcl, lcc, mcc, tcc, od, dd850)
+    assert codes.tolist() == [0, 1, 2, 3, 4]
+
+    uri = render_layer_png_b64(codes.reshape(1, 5), "cu_sky_discrete", 0.0, 4.0)
+    assert uri.startswith("data:image/png;base64,")

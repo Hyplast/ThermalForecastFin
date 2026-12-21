@@ -15,7 +15,7 @@ import pandas as pd
 
 from thermal_forecast.config import RadiosondeConfig, Site, latlon_to_epsg3067
 from thermal_forecast.ingest.sounding import iso_z
-from thermal_forecast.physics.grid2d import render_layer_png_b64
+from thermal_forecast.physics.grid2d import CU_SKY_COLORS, CU_SKY_LABELS, render_layer_png_b64
 from thermal_forecast.physics.thermo import compute_winch_score, winch_runway_components
 
 try:
@@ -104,6 +104,16 @@ LAYER_SPECS: list[dict[str, Any]] = [
         "vmax": 100.0,
         "desc": "Overdevelopment, CuNim & rain-shower risk (CAPE + precipitation)",
     },
+    {
+        "key": "cu_sky",
+        "field": "cu_sky_code",
+        "label": "Cumulus / Sky Type",
+        "unit": "0–4",
+        "cmap": "cu_sky_discrete",
+        "vmin": 0.0,
+        "vmax": 4.0,
+        "desc": "Gray=None • Blue=Dry • Green=Cumulus XC • Amber=Spread-Out • Red=OD/Showers",
+    },
 ]
 
 ML_LAYER_SPECS: list[dict[str, Any]] = [
@@ -155,6 +165,14 @@ def _clean_json(obj: Any) -> Any:
 
 
 def _colorbar_css(cmap_name: str, steps: int = 9) -> str:
+    if cmap_name == "cu_sky_discrete":
+        stops = []
+        n = len(CU_SKY_COLORS)
+        for i, col in enumerate(CU_SKY_COLORS):
+            stops.append(f"{col} {i * (100 / n):.0f}%")
+            stops.append(f"{col} {(i + 1) * (100 / n):.0f}%")
+        return f"linear-gradient(90deg, {', '.join(stops)})"
+
     import matplotlib
 
     cmap = matplotlib.colormaps[cmap_name]
@@ -330,6 +348,8 @@ def build_thermal_map_html(
             f["cape_jkg"] = np.zeros((len(y_m), len(x_m)))
         if "precip_mmh" not in f:
             f["precip_mmh"] = np.zeros((len(y_m), len(x_m)))
+        if "cu_sky_code" not in f:
+            f["cu_sky_code"] = np.zeros((len(y_m), len(x_m)), dtype=np.int8)
         loc_dt = valid_dt.astimezone(HELSINKI_TZ)
         tz_abbr = loc_dt.tzname() or "EET"
         loc_hhmm = _local_hhmm(valid_dt)
@@ -409,6 +429,8 @@ def build_thermal_map_html(
                 "precip_mmh": float(f["precip_mmh"][iy, ix]),
                 "od_risk_pct": float(f["od_risk_pct"][iy, ix]),
                 "od_label": "HIGH" if float(f["od_risk_pct"][iy, ix]) >= 60.0 else ("MOD" if float(f["od_risk_pct"][iy, ix]) >= 25.0 else "LOW"),
+                "sky_code": int(round(float(f["cu_sky_code"][iy, ix]))),
+                "sky_label": CU_SKY_LABELS.get(int(round(float(f["cu_sky_code"][iy, ix]))), "No Thermals"),
                 "ml_top_m": float(f["ml_thermal_top_m"][iy, ix]) if "ml_thermal_top_m" in f else None,
                 "ml_climb_ms": float(f["ml_pg_climb_ms"][iy, ix]) if "ml_pg_climb_ms" in f else None,
                 "ml_flyability_pct": float(f["ml_flyability_pct"][iy, ix]) if "ml_flyability_pct" in f else None,
@@ -955,6 +977,7 @@ def build_thermal_map_html(
               <tr><td>TCC / SW</td><td>${{fmt(s.tcc_pct, "%", 0)}} / ${{fmt(s.sw_wm2, " W/m²", 0)}}</td></tr>
               <tr><td>CORINE B / H₂O</td><td>${{fmt(s.bowen, "", 2)}} / ${{fmt(s.water_pct, "%", 0)}}</td></tr>
               <tr><td>OD / Shower</td><td>${{s.od_label}} (${{fmt(s.od_risk_pct, "%", 0)}}) • ${{fmt(s.precip_mmh, " mm/h", 1)}}</td></tr>
+              <tr><td>Sky Type</td><td>${{s.sky_label || "n/a"}}</td></tr>
               ${{s.ml_top_m != null ? `<tr><td>ML Top / Climb</td><td>${{fmt(s.ml_top_m, " m", 0)}} / ${{fmt(s.ml_climb_ms, " m/s", 2)}}</td></tr>` : ""}}
               ${{s.ml_flyability_pct != null ? `<tr><td>ML Flyability</td><td>${{fmt(s.ml_flyability_pct, "%", 0)}}</td></tr>` : ""}}
             </table>
