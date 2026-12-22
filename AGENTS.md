@@ -39,3 +39,33 @@ Since 2026-12-22 the build is triggered **from the operator's Mac mini by a Herm
 - Pushing commits that don't touch `.github/workflows/daily-forecast.yml` does not trigger a build.
 - Manual trigger: `gh workflow run daily-forecast.yml -R Hyplast/ThermalForecastFin --ref main`, then `gh run list -R Hyplast/ThermalForecastFin --limit 3`.
 - Verify deployment: `curl -s https://ennuste.dronehinaus.eu/ | grep -o '"origin_utc":"[^"]*"'` (should advance after a run) and `curl -s https://thermal-forecast-watchdog.sseveri.workers.dev`.
+
+## Handoff to Hermes (2026-12-22)
+
+### Verified status (`1c3d928` / `cf80d6a`)
+
+- Old GitHub `schedule:` triggers removed from `.github/workflows/daily-forecast.yml` (`1c3d928`); only `workflow_dispatch` and workflow-file `push` triggers remain. Hermes solely owns scheduled runs.
+- Verification run `#51034467073` (`1c3d928`) completed `success` (`2026-12-22T10:29–10:31Z`) and committed updated bias logs (`cf80d6a`).
+- Live site `https://ennuste.dronehinaus.eu` is `HTTP 200` (`1.51 MB`), serving `origin_utc: 2026-12-22T06:00:00Z`.
+- Watchdog `https://thermal-forecast-watchdog.sseveri.workers.dev` returns `ok: true`, `issues: []`.
+
+### Upstream data cadence & quotas
+
+- **FMI MEPS (`harmonie_scandinavia_hybrid` + `surface`):** 8 cycles/day (`00Z, 03Z, 06Z, 09Z, 12Z, 15Z, 18Z, 21Z`), available ~2–2.5 h after cycle time.
+- **MET Norway 30-member ensemble:** 4×/day (`00Z, 06Z, 12Z, 18Z`), ~2.5–3 h lag.
+- **Jokioinen radiosonde (`02963`):** 2×/day (`00Z, 12Z`), ~1.5 h lag.
+- **`cli.py` date rollover:** before `13:00 UTC` forecasts today (`06Z–18Z`); at/after `13:00 UTC` automatically switches to tomorrow.
+- **Quotas:** GitHub Actions is unlimited on this public repo; Cloudflare Pages free limit is 500 deploys/month (~16/day).
+
+### Next actions for Hermes
+
+1. **Sync checkout:** `git pull` on the Mac mini checkout to bring `AGENTS.md` up to date.
+2. **Optional — upgrade cron `e3d89515b8a3` to 5×/day MEPS-aligned UTC triggers** (once operator confirms):
+   - Recommended UTC schedule (~150 deploys/month):
+     - `03:00 UTC` (`00Z` MEPS + `00Z` sounding + `00Z` ensemble)
+     - `05:45 UTC` (`03Z` MEPS)
+     - `08:45 UTC` (`06Z` MEPS + `06Z` ensemble)
+     - `11:45 UTC` (`09Z` MEPS)
+     - `15:30 UTC` (`12Z` MEPS + `12Z` sounding + `12Z` ensemble → builds tomorrow's forecast)
+   - *Watchdog compatibility:* Compatible with existing Cloudflare Watchdog crons (`45 4 * * *` with 3 h window and `45 9 * * *` with 2 h window) without modifying the Worker. Update `AGENTS.md` if the cron schedule changes.
+3. **Security hygiene (when operator provides PAT):** Replace the stopgap `gh` OAuth token in `~/.hermes/.env` (`THERMAL_GH_TOKEN`) and Cloudflare Worker secret `GITHUB_TOKEN` on `thermal-forecast-watchdog` with the fine-grained PAT `hermes-thermal-forecast` (scoped strictly to `Hyplast/ThermalForecastFin`, `Actions: Read & Write`), then update `AGENTS.md`.
