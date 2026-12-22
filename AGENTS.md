@@ -16,9 +16,14 @@ Everything an agent (Hermes, Antigravity, or any coding assistant) needs to know
 
 ## Triggering (important)
 
-Since 2026-12-22 the build is triggered **from the operator's Mac mini by a Hermes cron job**, so it runs at exact local times year-round (Europe/Helsinki, DST handled automatically):
+Since 2026-12-22 the build is triggered **from the operator's Mac mini by three Hermes cron jobs** running five times per UTC day, aligned to the MEPS cycles (`03:00`, `05:45`, `08:45`, `11:45`, `15:30` UTC — ~150 Pages deploys/month). UTC replaces the earlier Europe/Helsinki 06:15/11:15 slots, confirmed by the operator on 2026-12-22:
 
-- **Hermes cron job** `e3d89515b8a3`, name “Thermal forecast trigger (ennuste.dronehinaus.eu)”, schedule `15 6,11 * * *` in `Europe/Helsinki` (06:15 and 11:15). Script-only (`no_agent`), LLM not involved, delivers only on failure.
+- **Hermes cron jobs** (script-only, `no_agent`, LLM not involved, deliver only on failure, timezone UTC):
+  - `e3d89515b8a3` — `0 3 * * *` (00Z MEPS + 00Z sounding + 00Z ensemble)
+  - `90ad338e222f` — `45 5,8,11 * * *` (03Z, 06Z + ensemble, 09Z MEPS)
+  - `7c5ced2ae708` — `30 15 * * *` (12Z MEPS + 12Z sounding + 12Z ensemble; forecasts tomorrow after 13:00 UTC rollover)
+  - Each runs the same script below; the single-expression-per-cron limitation is why the slots are split across three jobs.
+  - **Compatible with the existing Watchdog crons unchanged:** `45 4` (3 h window) covers the 03:00 run; `45 9` (2 h window) covers the 08:45 run. The 05:45, 11:45 and 15:30 runs have no watchdog cron check; failures are caught only if the next Hermes run's watchdog query reports `ok:false`.
 - **Script:** `~/.hermes/scripts/thermal_forecast_trigger.py` (on the Mac mini; not in this repo).
   Behaviour: POST `workflow_dispatch` to `daily-forecast.yml` → wait 240 s → GET `https://thermal-forecast-watchdog.sseveri.workers.dev` →
   `ok:true` ⇒ silent exit; trigger failure or `ok:false` ⇒ retry once, then print an alert containing watchdog `issues` and the latest Actions run URL.
@@ -60,7 +65,7 @@ Since 2026-12-22 the build is triggered **from the operator's Mac mini by a Herm
 ### Next actions for Hermes
 
 1. **Sync checkout:** `git pull` on the Mac mini checkout to bring `AGENTS.md` up to date.
-2. **Optional — upgrade cron `e3d89515b8a3` to 5×/day MEPS-aligned UTC triggers** (once operator confirms):
+2. **Applied 2026-12-22 — cron `e3d89515b8a3` split into three jobs for 5×/day MEPS-aligned UTC triggers** (operator confirmed):
    - Recommended UTC schedule (~150 deploys/month):
      - `03:00 UTC` (`00Z` MEPS + `00Z` sounding + `00Z` ensemble)
      - `05:45 UTC` (`03Z` MEPS)
