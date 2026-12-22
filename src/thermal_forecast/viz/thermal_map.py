@@ -304,6 +304,7 @@ def build_thermal_map_html(
     ml_forecast: dict[str, Any] | None = None,
     ensemble_spread: dict[str, Any] | None = None,
     airspace_geojson: Path | None = None,
+    live_notams: dict[str, Any] | None = None,
 ) -> Path:
     """Write a self-contained interactive Leaflet HTML thermal map with site meteograms."""
     output_html.parent.mkdir(parents=True, exist_ok=True)
@@ -530,6 +531,7 @@ def build_thermal_map_html(
             "bowen_probe": bowen_probe,
             "sky_labels": CU_SKY_LABELS,
             "airspace": airspace_data,
+            "live_notams": live_notams or {},
             "radiosonde": {
                 "name": radiosonde_cfg.name,
                 "wmo_id": radiosonde_cfg.wmo_id,
@@ -645,18 +647,25 @@ def build_thermal_map_html(
     .site-pin.MARGINAL {{ border-color: #f59e0b; }}
     .site-pin.NO-GO {{ border-color: #ef4444; }}
     .wind-arrow {{ font-size: 14px; font-weight: 700; text-align: center; line-height: 14px; color: #f8fafc; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }}
-    #modal {{
+    #modal, #notam-modal {{
       display: none; position: fixed; inset: 0; z-index: 2000;
       background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(4px);
       align-items: center; justify-content: center; padding: 20px;
     }}
-    #modal.open {{ display: flex; }}
-    #modal-card {{
+    #modal.open, #notam-modal.open {{ display: flex; }}
+    #modal-card, #notam-modal-card {{
       background: #0f172a; border: 1px solid #334155; border-radius: 14px;
-      max-width: 920px; max-height: 92vh; overflow-y: auto; padding: 16px 20px; color: #f1f5f9;
+      max-width: 920px; width: min(920px, 100%); max-height: 92vh; overflow-y: auto; padding: 16px 20px; color: #f1f5f9;
     }}
     #modal-card img {{ max-width: 100%; border-radius: 8px; background: #fff; margin-top: 8px; }}
-    #modal-close {{ float: right; background: #334155; color: #fff; border: none; border-radius: 6px; padding: 5px 10px; cursor: pointer; }}
+    #modal-close, #notam-modal-close {{ float: right; background: #334155; color: #fff; border: none; border-radius: 6px; padding: 5px 10px; cursor: pointer; }}
+    .notam-item {{
+      border: 1px solid #334155; background: rgba(30, 41, 59, 0.7);
+      border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 12px; line-height: 1.45;
+    }}
+    .notam-item.poly {{ border-left: 3px solid #f97316; }}
+    .notam-item a {{ color: #60a5fa; }}
+    #notam-meta a {{ color: #60a5fa; }}
     .leaflet-popup-content-wrapper {{ background: #0f172a; color: #f1f5f9; border: 1px solid #475569; }}
     .leaflet-popup-tip {{ background: #0f172a; }}
     .popup-table {{ font-size: 11.5px; border-collapse: collapse; margin-top: 5px; width: 100%; }}
@@ -706,10 +715,14 @@ def build_thermal_map_html(
     <label class="toggle-row"><input type="checkbox" id="chk-wind" checked /> 10 m Wind Arrows</label>
     <label class="toggle-row"><input type="checkbox" id="chk-sites" checked /> Winch-Tow Airfields</label>
     <label class="toggle-row"><input type="checkbox" id="chk-igc" /> IGC Thermal Hotspots (2021–2026)</label>
+    <label class="toggle-row"><input type="checkbox" id="chk-sat-vis" /> Live Satellite Clouds (MTG Day/Night)</label>
+    <label class="toggle-row"><input type="checkbox" id="chk-sat-ir" /> Live Satellite IR / Overdev (10.8 µm)</label>
     <label class="toggle-row"><input type="checkbox" id="chk-radar" /> Live FMI Rain Radar</label>
+    <label class="toggle-row"><input type="checkbox" id="chk-notam" checked /> <span id="lbl-notam">Live NOTAMs &amp; Active D·R·P</span></label>
     <label class="toggle-row"><input type="checkbox" id="chk-airspace" /> Finnish Airspace (TMA / CTR)</label>
     <div id="stats-pill"></div>
     <button class="action-btn" id="btn-skewt">📊 Skew-T & AWS Verification</button>
+    <button class="action-btn" id="btn-notams" style="background:#b45309;margin-top:6px;">⚠️ Live NOTAMs &amp; Airspace (<span id="notam-btn-cnt">0</span>)</button>
   </div>
 
   <div id="legend" class="panel">
@@ -735,7 +748,7 @@ def build_thermal_map_html(
     <span id="timelabel"></span>
   </div>
 
-  <div id="attrib-note">© Finnish Meteorological Institute (FMI Open Data) &amp; SYKE CORINE 2024, CC BY 4.0</div>
+  <div id="attrib-note">© FMI Open Data, SYKE CORINE 2024 &amp; EUMETSAT (CC BY 4.0) | Airspace/NOTAM: Fintraffic ANS (ais.fi — verify at sky.fintraffic.fi)</div>
 
   <div id="modal">
     <div id="modal-card">
@@ -743,6 +756,15 @@ def build_thermal_map_html(
       <h2 style="margin:0 0 6px;font-size:16px;">Jokioinen Radiosonde Skew-T & AWS Verification</h2>
       <div id="aws-stats" style="font-size:12px;color:#cbd5e1;margin-bottom:8px;"></div>
       <img id="skewt-img" alt="Jokioinen Skew-T comparison" />
+    </div>
+  </div>
+
+  <div id="notam-modal">
+    <div id="notam-modal-card">
+      <button id="notam-modal-close">✕ Close</button>
+      <h2 style="margin:0 0 6px;font-size:16px;">Live Finnish Airspace &amp; NOTAMs (ais.fi)</h2>
+      <div id="notam-meta" style="font-size:12px;color:#cbd5e1;margin-bottom:10px;"></div>
+      <div id="notam-list"></div>
     </div>
   </div>
 
@@ -779,6 +801,20 @@ def build_thermal_map_html(
     const windGroup = L.layerGroup().addTo(map);
     const siteGroup = L.layerGroup().addTo(map);
     const igcGroup = L.layerGroup();
+    const satVisLayer = L.tileLayer.wms("https://view.eumetsat.int/geoserver/wms", {{
+      layers: "mtg_fd:rgb_geocolour",
+      format: "image/png",
+      transparent: true,
+      opacity: 0.72,
+      attribution: "EUMETSAT MTG GeoColour"
+    }});
+    const satIrLayer = L.tileLayer.wms("https://view.eumetsat.int/geoserver/wms", {{
+      layers: "msg_fes:ir108",
+      format: "image/png",
+      transparent: true,
+      opacity: 0.68,
+      attribution: "EUMETSAT MSG IR 10.8µm"
+    }});
     const radarLayer = L.tileLayer.wms("https://openwms.fmi.fi/geoserver/Radar/wms", {{
       layers: "Radar:suomi_rr_eureffin",
       format: "image/png",
@@ -786,6 +822,34 @@ def build_thermal_map_html(
       opacity: 0.72,
       attribution: "FMI Rain Radar"
     }});
+    const notamGroup = L.layerGroup().addTo(map);
+    const liveNotams = DATA.live_notams || {{}};
+    if (liveNotams.geojson && liveNotams.geojson.features) {{
+      L.geoJSON(liveNotams.geojson, {{
+        style: feat => {{
+          const tp = (feat.properties && feat.properties.type) || "";
+          if (tp === "EFP_H24") {{
+            return {{ color: "#dc2626", weight: 2, dashArray: "3,3", fillColor: "#991b1b", fillOpacity: 0.22 }};
+          }}
+          return {{ color: "#f97316", weight: 2.2, fillColor: "#ef4444", fillOpacity: 0.24 }};
+        }},
+        onEachFeature: (feat, layer) => {{
+          const p = feat.properties || {{}};
+          const isH24 = p.type === "EFP_H24";
+          const badge = isH24
+            ? `<span class="badge badge-NO-GO">H24 PROHIBITED</span>`
+            : `<span class="badge badge-MARGINAL">ACTIVE NOTAM</span>`;
+          const sched = p.schedule ? `<br/>Schedule: <b>${{p.schedule}}</b>` : "";
+          layer.bindPopup(
+            `<b>${{p.name || p.code || "NOTAM Area"}}</b> ${{badge}}<br/>` +
+            `Limits: <b>${{p.lower || "SFC"}} – ${{p.upper || "n/a"}}</b><br/>` +
+            `Valid: <b>${{p.from_raw || ""}} → ${{p.to_raw || ""}}</b>${{sched}}<br/>` +
+            `<span style="font-size:10.5px;color:#cbd5e1;">${{p.summary || ""}}</span><br/>` +
+            `<span style="font-size:10px;color:#94a3b8;">${{p.notam_id || ""}} • <a href="https://sky.fintraffic.fi/" target="_blank" rel="noopener" style="color:#60a5fa;">Verify at sky.fintraffic.fi</a></span>`
+          );
+        }}
+      }}).addTo(notamGroup);
+    }}
     const airspaceGroup = L.layerGroup();
     if (DATA.airspace && DATA.airspace.features) {{
       L.geoJSON(DATA.airspace, {{
@@ -847,14 +911,7 @@ def build_thermal_map_html(
         activeLayer = l.key;
         document.querySelectorAll(".layer-btn").forEach(b => b.classList.remove("active"));
         btn.classList.add("active");
-        const mobBtn = document.getElementById("mobile-menu-btn");
-    mobBtn.onclick = () => {{
-      const sb = document.getElementById("sidebar");
-      sb.classList.toggle("mobile-open");
-      mobBtn.textContent = sb.classList.contains("mobile-open") ? "✕ Close" : "☰ Layers";
-    }};
-
-    render();
+        render();
       }};
       layerBtnBox.appendChild(btn);
     }});
@@ -866,14 +923,7 @@ def build_thermal_map_html(
     function jumpFrame(idx) {{
       activeFrame = Math.max(0, Math.min(DATA.frames.length - 1, idx));
       document.getElementById("timeslider").value = activeFrame;
-      const mobBtn = document.getElementById("mobile-menu-btn");
-    mobBtn.onclick = () => {{
-      const sb = document.getElementById("sidebar");
-      sb.classList.toggle("mobile-open");
-      mobBtn.textContent = sb.classList.contains("mobile-open") ? "✕ Close" : "☰ Layers";
-    }};
-
-    render();
+      render();
     }}
 
     function makeSvgChart(title, labels, seriesList, yMax, unit, statuses = null) {{
@@ -1009,12 +1059,16 @@ def build_thermal_map_html(
         const sb = DATA.surface_bias;
         biasHtml = `<br/><span style="color:#94a3b8;font-size:10px;">AWS corr (n=${{sb.n_obs}}): T ${{(-sb.t2m_bias_c).toFixed(2)}}°C, Gust ${{(-sb.gust_bias_ms).toFixed(2)}} m/s</span>`;
       }}
+      let notamHtml = "";
+      if (liveNotams && (liveNotams.total_notams_parsed || liveNotams.active_feature_count || liveNotams.permanent_efp_count)) {{
+        notamHtml = `<br/><span style="color:#fbbf24;font-size:10px;">NOTAMs (ais.fi): <b>${{liveNotams.active_feature_count || 0}}</b> active • <b>${{liveNotams.permanent_efp_count || 0}}</b> H24 EFP</span>`;
+      }}
       const rainTxt = DATA.rain_7d_mm != null ? ` • 7d Rain: <b>${{fmt(DATA.rain_7d_mm, " mm", 1)}}</b>` : "";
       const soilTxt = DATA.soil_bowen_mult && DATA.soil_bowen_mult !== 1.0 ? ` (B×${{DATA.soil_bowen_mult.toFixed(2)}})` : "";
       document.getElementById("stats-pill").innerHTML =
         `SW med: <b>${{fmt(fr.sw_med, " W/m²", 0)}}</b> • TCC med: <b>${{fmt(fr.tcc_med, "%", 0)}}</b><br/>` +
         `Max w*: <b>${{fmt(fr.w_max, " m/s", 2)}}</b> • Snow: <b>${{fmt(DATA.snow_cm, " cm", 1)}}</b>${{rainTxt}}${{soilTxt}}<br/>` +
-        `IGC catalog: <b>${{DATA.hotspots.reduce((a, b) => a + b.flights, 0)}}</b> binned flights` + mlHtml + ensHtml + biasHtml;
+        `IGC catalog: <b>${{DATA.hotspots.reduce((a, b) => a + b.flights, 0)}}</b> binned flights` + mlHtml + ensHtml + biasHtml + notamHtml;
 
       windGroup.clearLayers();
       fr.vectors.forEach(vec => {{
@@ -1071,7 +1125,10 @@ def build_thermal_map_html(
     document.getElementById("chk-wind").onchange = e => e.target.checked ? map.addLayer(windGroup) : map.removeLayer(windGroup);
     document.getElementById("chk-sites").onchange = e => e.target.checked ? map.addLayer(siteGroup) : map.removeLayer(siteGroup);
     document.getElementById("chk-igc").onchange = e => e.target.checked ? map.addLayer(igcGroup) : map.removeLayer(igcGroup);
+    document.getElementById("chk-sat-vis").onchange = e => e.target.checked ? map.addLayer(satVisLayer) : map.removeLayer(satVisLayer);
+    document.getElementById("chk-sat-ir").onchange = e => e.target.checked ? map.addLayer(satIrLayer) : map.removeLayer(satIrLayer);
     document.getElementById("chk-radar").onchange = e => e.target.checked ? map.addLayer(radarLayer) : map.removeLayer(radarLayer);
+    document.getElementById("chk-notam").onchange = e => e.target.checked ? map.addLayer(notamGroup) : map.removeLayer(notamGroup);
     document.getElementById("chk-airspace").onchange = e => e.target.checked ? map.addLayer(airspaceGroup) : map.removeLayer(airspaceGroup);
 
     map.on("click", e => {{
@@ -1116,14 +1173,7 @@ def build_thermal_map_html(
         timer = setInterval(() => {{
           activeFrame = (activeFrame + 1) % DATA.frames.length;
           slider.value = activeFrame;
-          const mobBtn = document.getElementById("mobile-menu-btn");
-    mobBtn.onclick = () => {{
-      const sb = document.getElementById("sidebar");
-      sb.classList.toggle("mobile-open");
-      mobBtn.textContent = sb.classList.contains("mobile-open") ? "✕ Close" : "☰ Layers";
-    }};
-
-    render();
+          render();
         }}, 1200);
       }}
     }};
@@ -1139,6 +1189,46 @@ def build_thermal_map_html(
         `T2m ${{fmt(DATA.aws.t_bias, "°C", 2)}} (RMSE ${{fmt(DATA.aws.t_rmse, "", 2)}}) | ` +
         `Td2m ${{fmt(DATA.aws.td_bias, "°C", 2)}} | Wind ${{fmt(DATA.aws.wind_bias, " m/s", 2)}} | ` +
         `Gust ${{fmt(DATA.aws.gust_bias, " m/s", 2)}} | Snow ${{fmt(DATA.aws.snow_cm, " cm", 1)}}`;
+    }}
+
+    const notamModal = document.getElementById("notam-modal");
+    document.getElementById("btn-notams").onclick = () => notamModal.classList.add("open");
+    document.getElementById("notam-modal-close").onclick = () => notamModal.classList.remove("open");
+    notamModal.onclick = e => {{ if (e.target === notamModal) notamModal.classList.remove("open"); }};
+
+    function escHtml(v) {{
+      return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }}
+    const nActive = liveNotams.active_feature_count || 0;
+    const nEfp = liveNotams.permanent_efp_count || 0;
+    const nNotices = (liveNotams.notices || []).length;
+    const nBtnTotal = nActive + nNotices;
+    document.getElementById("notam-btn-cnt").textContent = String(nBtnTotal);
+    document.getElementById("lbl-notam").textContent =
+      nActive + nEfp > 0 ? `Live NOTAMs (${{nActive}} act, ${{nEfp}} EFP)` : "Live NOTAMs & Active D·R·P";
+    document.getElementById("notam-meta").innerHTML =
+      `Fetched: <b>${{escHtml(liveNotams.fetched_utc || "unavailable")}}</b> • Forecast date: <b>${{escHtml(liveNotams.forecast_date || "")}}</b> • ` +
+      `Parsed <b>${{liveNotams.total_notams_parsed || 0}}</b> NOTAMs from ais.fi (` +
+      `<b>${{nActive}}</b> active polygons, <b>${{nEfp}}</b> H24 EFP zones, <b>${{nNotices}}</b> regional notices).` +
+      (liveNotams.error ? `<br/><span style="color:#f59e0b;">Note: ${{escHtml(liveNotams.error)}}</span>` : "") +
+      `<br/><span style="color:#fbbf24;">Pre-flight disclaimer:</span> Supplemental briefing only — always verify official airspace, AUP/UUP &amp; NOTAMs at ` +
+      `<a href="https://sky.fintraffic.fi/" target="_blank" rel="noopener">sky.fintraffic.fi</a> and ` +
+      `<a href="https://www.ais.fi/ais/bulletins/" target="_blank" rel="noopener">ais.fi/ais/bulletins</a>.`;
+    const nListEl = document.getElementById("notam-list");
+    if ((liveNotams.notices || []).length > 0) {{
+      nListEl.innerHTML = liveNotams.notices.map(n => {{
+        const areaTag = (n.areas && n.areas.length) ? ` • <b>${{escHtml(n.areas.join(", "))}}</b>` : "";
+        const limTag = (n.lower || n.upper) ? ` • Limits: <b>${{escHtml(n.lower || "SFC")}} – ${{escHtml(n.upper || "n/a")}}</b>` : "";
+        const polyTag = n.has_polygon ? ` <span class="badge badge-MARGINAL">ON MAP</span>` : ` <span class="badge badge-LOW">TEXT ONLY</span>`;
+        const schedTag = n.schedule ? `<br/><span style="color:#94a3b8;">Schedule: ${{escHtml(n.schedule)}}</span>` : "";
+        return `<div class="notam-item${{n.has_polygon ? " poly" : ""}}">` +
+          `<b>${{escHtml(n.notam_id)}}</b>${{polyTag}}${{areaTag}}${{limTag}}<br/>` +
+          `<span style="color:#cbd5e1;">${{escHtml(n.from_raw || "")}} → ${{escHtml(n.to_raw || "")}}</span>${{schedTag}}<br/>` +
+          `<span>${{escHtml(n.summary || "")}}</span>` +
+          `</div>`;
+      }}).join("");
+    }} else {{
+      nListEl.innerHTML = `<div class="notam-item">No active Southern Finland NOTAM notices matched this date — still check <a href="https://sky.fintraffic.fi/" target="_blank" rel="noopener">sky.fintraffic.fi</a> before flying.</div>`;
     }}
 
     const mobBtn = document.getElementById("mobile-menu-btn");

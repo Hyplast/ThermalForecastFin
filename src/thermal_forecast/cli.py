@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from thermal_forecast.config import REPO_ROOT, core_box_bounds_epsg3067, load_config
+from thermal_forecast.ingest.airspace import fetch_live_finland_notams
 from thermal_forecast.ingest.aws import (
     fetch_aws_observations,
     fetch_regional_surface_state,
@@ -258,6 +259,14 @@ def _run_daylight_forecast(
         if preds is not None:
             ml_forecast = {**preds, "regime": mid_diag["regime"]}
 
+    live_notams = fetch_live_finland_notams(fdate, cache_dir=raw_dir)
+    print(
+        f"[Airspace/NOTAM] ais.fi: {live_notams.get('total_notams_parsed', 0)} NOTAMs -> "
+        f"{live_notams.get('active_feature_count', 0)} active areas, "
+        f"{live_notams.get('permanent_efp_count', 0)} H24 EFP, "
+        f"{live_notams.get('notice_count', 0)} regional notices"
+    )
+
     thermal_html = out_dir / "thermal_map.html"
     build_thermal_map_html(
         fields_2d=fields_2d,
@@ -270,6 +279,7 @@ def _run_daylight_forecast(
         ml_forecast=ml_forecast,
         ensemble_spread=ensemble_spread,
         airspace_geojson=REPO_ROOT / "configs" / "airspace_finland.geojson",
+        live_notams=live_notams,
     )
 
     print(f"\n[Daylight Summary — {fdate.isoformat()}, {len(fields_2d['valid_times'])} frames]")
