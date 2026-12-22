@@ -93,12 +93,16 @@ async function checkGitHub(env, nowMs, cron, siteOriginAgeHours) {
 
   try {
     const apiUrl = `https://api.github.com/repos/${env.GITHUB_REPO}/actions/runs?per_page=10`;
-    const resp = await fetch(apiUrl, {
-      headers: {
-        "User-Agent": "thermal-forecast-watchdog",
-        Accept: "application/vnd.github+json",
-      },
-    });
+    const headers = {
+      "User-Agent": "thermal-forecast-watchdog",
+      Accept: "application/vnd.github+json",
+    };
+    // Optional token avoids the unauthenticated 60 req/h limit on shared
+    // Cloudflare egress IPs (which surfaced as HTTP 403/429 issues).
+    if (env.GITHUB_TOKEN) {
+      headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
+    }
+    const resp = await fetch(apiUrl, { headers });
     if (!resp.ok) {
       issues.push(`GitHub API returned HTTP ${resp.status} for ${env.GITHUB_REPO}.`);
       return { result, issues };
