@@ -1,0 +1,9 @@
+{
+  "name": "thermal-forecast-push",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@block65/webcrypto-web-push": "^1.0.0"
+  }
+}

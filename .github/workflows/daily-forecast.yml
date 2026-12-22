@@ -79,7 +79,9 @@ jobs:
         run: |
           mkdir -p site
           cp outputs/thermal_map.html site/index.html
-          ls -lh site/index.html
+          cp outputs/summary.json site/summary.json
+          cp static/* site/
+          ls -lh site/
 
       - name: Deploy to Cloudflare Pages (ennuste.dronehinaus.eu)
         uses: cloudflare/wrangler-action@v3
@@ -87,3 +89,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy site --project-name=${{ env.CF_PAGES_PROJECT }} --branch=main
+
+      - name: Trigger flyable-day push notifications
+        run: |
+          curl -fsS -X POST https://thermal-forecast-push.sseveri.workers.dev/dispatch || true

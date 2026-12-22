@@ -1,0 +1,30 @@
+{
+  "name": "thermal-forecast-push",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-22",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "thermal-forecast-push-db",
+      "database_id": "eb3e8088-a36b-46da-8170-0922e1774203"
+    }
+  ],
+  "vars": {
+    "SUMMARY_URL": "https://ennuste.dronehinaus.eu/summary.json",
+    "SITE_URL": "https://ennuste.dronehinaus.eu",
+    "VAPID_SUBJECT": "mailto:watchdog@watchdog.dronehinaus.eu",
+    "VAPID_PUBLIC_KEY": "BDctapXUE_-MniqziHU_taUTI5Dc-EmXfg1XG4wCYgB2YvbbVY_LpEkU99dADyHT7p_Ibe7HRJomUpOeoNkPwLc"
+  }
+}

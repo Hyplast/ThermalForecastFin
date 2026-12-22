@@ -242,6 +242,32 @@ def test_map_embeds_satellite_and_live_notams(tmp_path: Path) -> None:
     assert data["site_series"]["EFHV"]["name"] == "Hyvinkää"
     assert data["site_series"]["KARK"]["name"] == "Kärkölä"
 
+    # PWA + Web Push tags & summary.json
+    for pwa_tok in (
+        'rel="manifest" href="/manifest.webmanifest"',
+        'name="apple-mobile-web-app-capable"',
+        'rel="apple-touch-icon"',
+        'id="btn-push"',
+        'id="push-modal"',
+        'id="push-ios-tip"',
+        "thermal-forecast-push.sseveri.workers.dev",
+    ):
+        assert pwa_tok in html, f"missing {pwa_tok}"
+
+    summary_path = out_html.with_name("summary.json")
+    assert summary_path.exists()
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    for key in ("forecast_date", "origin_utc", "peak_w_star_ms", "peak_zi_m", "ml_flyability_pct", "flyable_overall", "sites"):
+        assert key in summary, f"missing summary key {key}"
+    assert "EFRY" in summary["sites"]
+    assert summary["sites"]["EFRY"]["name"] == "Räyskälä"
+
+    manifest = json.loads((REPO_ROOT / "static" / "manifest.webmanifest").read_text(encoding="utf-8"))
+    assert manifest["display"] == "standalone"
+    assert (REPO_ROOT / "static" / "sw.js").exists()
+    assert (REPO_ROOT / "static" / "icon-192.png").exists()
+    assert (REPO_ROOT / "static" / "icon-512.png").exists()
+
 
 def test_winter_ml_flyability_gating() -> None:
     from thermal_forecast.physics.grid2d import attach_ml_2d_fields

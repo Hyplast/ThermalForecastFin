@@ -23,6 +23,84 @@ try:
 except Exception:
     HELSINKI_TZ = dt.timezone(dt.timedelta(hours=2))
 
+PUSH_API_BASE = "https://thermal-forecast-push.sseveri.workers.dev"
+
+_SKY_PRIORITY: dict[int, str] = {
+    2: "Good XC Cu",
+    3: "Congestus / OD",
+    1: "Flat Cu",
+    4: "Blue / Dry",
+    0: "No Thermals",
+}
+
+
+def write_forecast_summary_json(payload: dict[str, Any], output_json: Path) -> Path:
+    """Write a compact summary.json consumed by the Web Push notification Worker."""
+    frames = payload.get("frames") or []
+    site_series = payload.get("site_series") or {}
+    forecast_date = frames[0]["valid_utc"][:10] if frames and frames[0].get("valid_utc") else ""
+
+    sites_out: dict[str, Any] = {}
+    overall_peak_w = 0.0
+    overall_peak_zi = 0.0
+    overall_max_fly = 0.0
+    best_sky_rank = -1
+    sky_rank_order = [0, 4, 1, 3, 2]
+
+    for icao, ss in site_series.items():
+        summary = ss.get("summary") or {}
+        fly_vals: list[float] = []
+        for fr in frames:
+            for card in fr.get("sites") or []:
+                if card.get("icao") == icao:
+                    if card.get("ml_flyability_pct") is not None:
+                        fly_vals.append(float(card["ml_flyability_pct"]))
+                    sc = int(card.get("sky_code") or 0)
+                    if sc in sky_rank_order:
+                        r = sky_rank_order.index(sc)
+                        if r > best_sky_rank:
+                            best_sky_rank = r
+        max_fly = max(fly_vals) if fly_vals else 0.0
+        peak_w = float(summary.get("peak_w_star_ms") or 0.0)
+        peak_zi = float(summary.get("peak_zi_m") or 0.0)
+        overall_peak_w = max(overall_peak_w, peak_w)
+        overall_peak_zi = max(overall_peak_zi, peak_zi)
+        overall_max_fly = max(overall_max_fly, max_fly)
+        sites_out[icao] = {
+            "name": ss.get("name") or icao,
+            "best_status": summary.get("best_status") or "NO-GO",
+            "best_score": float(summary.get("best_score") or 0.0),
+            "peak_w_star_ms": round(peak_w, 2),
+            "peak_zi_m": round(peak_zi, 0),
+            "max_gust_ms": round(float(summary.get("max_gust_ms") or 0.0), 1),
+            "flyable_window": summary.get("flyable_window") or "No window",
+            "max_ml_flyability_pct": round(max_fly, 1),
+        }
+
+    best_sky_code = sky_rank_order[best_sky_rank] if best_sky_rank >= 0 else 0
+    best_sky_label = CU_SKY_LABELS.get(best_sky_code, "No Thermals")
+    flyable_overall = any(
+        s["best_status"] in ("GO", "MARGINAL")
+        and s["peak_w_star_ms"] >= 0.9
+        and (s["max_ml_flyability_pct"] >= 50.0 or s["peak_w_star_ms"] >= 1.3)
+        for s in sites_out.values()
+    )
+
+    doc = {
+        "forecast_date": forecast_date,
+        "origin_utc": payload.get("origin_utc") or "latest",
+        "generated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "peak_w_star_ms": round(overall_peak_w, 2),
+        "peak_zi_m": round(overall_peak_zi, 0),
+        "ml_flyability_pct": round(overall_max_fly, 1),
+        "best_sky_label": best_sky_label,
+        "flyable_overall": bool(flyable_overall),
+        "sites": sites_out,
+    }
+    output_json.parent.mkdir(parents=True, exist_ok=True)
+    output_json.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
+    return output_json
+
 LAYER_SPECS: list[dict[str, Any]] = [
     {
         "key": "w_star",
@@ -559,6 +637,12 @@ def build_thermal_map_html(
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Finland Thermal Forecast Map — Jokioinen 200×200 km</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Thermal FI" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
@@ -649,18 +733,28 @@ def build_thermal_map_html(
     .site-pin.MARGINAL {{ border-color: #f59e0b; }}
     .site-pin.NO-GO {{ border-color: #ef4444; }}
     .wind-arrow {{ font-size: 14px; font-weight: 700; text-align: center; line-height: 14px; color: #f8fafc; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }}
-    #modal, #notam-modal {{
+    #modal, #notam-modal, #push-modal {{
       display: none; position: fixed; inset: 0; z-index: 2000;
       background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(4px);
       align-items: center; justify-content: center; padding: 20px;
     }}
-    #modal.open, #notam-modal.open {{ display: flex; }}
-    #modal-card, #notam-modal-card {{
+    #modal.open, #notam-modal.open, #push-modal.open {{ display: flex; }}
+    #modal-card, #notam-modal-card, #push-modal-card {{
       background: #0f172a; border: 1px solid #334155; border-radius: 14px;
       max-width: 920px; width: min(920px, 100%); max-height: 92vh; overflow-y: auto; padding: 16px 20px; color: #f1f5f9;
     }}
+    #push-modal-card {{ max-width: 460px; }}
     #modal-card img {{ max-width: 100%; border-radius: 8px; background: #fff; margin-top: 8px; }}
-    #modal-close, #notam-modal-close {{ float: right; background: #334155; color: #fff; border: none; border-radius: 6px; padding: 5px 10px; cursor: pointer; }}
+    #modal-close, #notam-modal-close, #push-modal-close {{ float: right; background: #334155; color: #fff; border: none; border-radius: 6px; padding: 5px 10px; cursor: pointer; }}
+    .push-field {{ margin: 10px 0; }}
+    .push-field label {{ display: block; font-size: 11px; color: #94a3b8; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; }}
+    .push-field select {{ width: 100%; padding: 8px 10px; border-radius: 8px; background: #1e293b; color: #f1f5f9; border: 1px solid #475569; font-size: 13px; }}
+    #push-ios-tip {{
+      display: none; margin: 10px 0; padding: 10px 12px; border-radius: 8px;
+      background: rgba(217, 119, 6, 0.16); border: 1px solid rgba(245, 158, 11, 0.5);
+      font-size: 12px; line-height: 1.45; color: #fde68a;
+    }}
+    #push-status {{ margin-top: 10px; font-size: 12px; color: #cbd5e1; min-height: 18px; }}
     .notam-item {{
       border: 1px solid #334155; background: rgba(30, 41, 59, 0.78);
       border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 12px; line-height: 1.45;
@@ -730,6 +824,7 @@ def build_thermal_map_html(
     <div id="stats-pill"></div>
     <button class="action-btn" id="btn-skewt">📊 Skew-T & AWS Verification</button>
     <button class="action-btn" id="btn-notams" style="background:#b45309;margin-top:6px;">⚠️ Live NOTAMs &amp; Airspace (<span id="notam-btn-cnt">0</span>)</button>
+    <button class="action-btn" id="btn-push" style="background:#1d4ed8;margin-top:6px;">🔔 Flyable Day Alerts</button>
   </div>
 
   <div id="legend" class="panel">
@@ -772,6 +867,36 @@ def build_thermal_map_html(
       <h2 style="margin:0 0 6px;font-size:16px;">Live Finnish Airspace &amp; NOTAMs (ais.fi)</h2>
       <div id="notam-meta" style="font-size:12px;color:#cbd5e1;margin-bottom:10px;"></div>
       <div id="notam-list"></div>
+    </div>
+  </div>
+
+  <div id="push-modal">
+    <div id="push-modal-card">
+      <button id="push-modal-close">✕ Close</button>
+      <h2 style="margin:0 0 6px;font-size:16px;">🔔 Flyable Day Alerts</h2>
+      <p style="margin:0 0 8px;font-size:12px;color:#cbd5e1;line-height:1.45;">
+        Get one browser push notification whenever a flyable thermal day shows up in the forecast — even when this tab is closed. No spam (max 1 alert per flying day).
+      </p>
+      <div id="push-ios-tip">
+        <b>iPhone / iPad setup:</b> Apple requires PWA mode for Web Push. Tap <b>Share (↑) → Add to Home Screen</b>, open <b>Thermal FI</b> from your Home Screen, and then tap Enable Alerts.
+      </div>
+      <div class="push-field">
+        <label for="push-site">Airfield / Area</label>
+        <select id="push-site">
+          <option value="ANY">Any Southern Finland airfield</option>
+        </select>
+      </div>
+      <div class="push-field">
+        <label for="push-preset">Notification Threshold</label>
+        <select id="push-preset">
+          <option value="relaxed">Any decent thermal day (w* ≥ 0.9 m/s, Fly ≥ 50%)</option>
+          <option value="standard" selected>Good thermal / XC day (w* ≥ 1.2 m/s, Fly ≥ 65%)</option>
+          <option value="strong">Strong XC day only (w* ≥ 1.6 m/s, Fly ≥ 75%)</option>
+        </select>
+      </div>
+      <button class="action-btn" id="push-enable-btn" style="background:#2563eb;margin-top:8px;">Enable / Update Alerts</button>
+      <button class="action-btn" id="push-unsub-btn" style="background:#7f1d1d;margin-top:6px;display:none;">Unsubscribe</button>
+      <div id="push-status"></div>
     </div>
   </div>
 
@@ -1248,6 +1373,157 @@ def build_thermal_map_html(
       mobBtn.textContent = sb.classList.contains("mobile-open") ? "✕ Close" : "☰ Layers";
     }};
 
+    const PUSH_API_BASE = "{PUSH_API_BASE}";
+    const PUSH_PRESETS = {{
+      relaxed: {{ min_flyability: 50, min_wstar: 0.9 }},
+      standard: {{ min_flyability: 65, min_wstar: 1.2 }},
+      strong: {{ min_flyability: 75, min_wstar: 1.6 }},
+    }};
+    const pushModal = document.getElementById("push-modal");
+    const pushBtn = document.getElementById("btn-push");
+    const pushSiteSel = document.getElementById("push-site");
+    const pushPresetSel = document.getElementById("push-preset");
+    const pushEnableBtn = document.getElementById("push-enable-btn");
+    const pushUnsubBtn = document.getElementById("push-unsub-btn");
+    const pushStatusEl = document.getElementById("push-status");
+    const pushIosTip = document.getElementById("push-ios-tip");
+
+    Object.values(DATA.site_series).forEach(ss => {{
+      const opt = document.createElement("option");
+      opt.value = ss.icao;
+      opt.textContent = `${{ss.icao}} — ${{ss.name}}`;
+      pushSiteSel.appendChild(opt);
+    }});
+
+    try {{
+      const savedSite = localStorage.getItem("push_site");
+      const savedPreset = localStorage.getItem("push_preset");
+      if (savedSite) pushSiteSel.value = savedSite;
+      if (savedPreset && PUSH_PRESETS[savedPreset]) pushPresetSel.value = savedPreset;
+    }} catch (_e) {{}}
+
+    const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    const isStandalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || Boolean(window.navigator.standalone);
+    if (isIos && !isStandalone) {{
+      pushIosTip.style.display = "block";
+    }}
+
+    pushBtn.onclick = () => pushModal.classList.add("open");
+    document.getElementById("push-modal-close").onclick = () => pushModal.classList.remove("open");
+    pushModal.onclick = e => {{ if (e.target === pushModal) pushModal.classList.remove("open"); }};
+
+    function urlBase64ToUint8Array(base64String) {{
+      const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+      const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+      const rawData = window.atob(base64);
+      const out = new Uint8Array(rawData.length);
+      for (let i = 0; i < rawData.length; ++i) out[i] = rawData.charCodeAt(i);
+      return out;
+    }}
+
+    let swRegPromise = null;
+    function getSwReg() {{
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) return Promise.resolve(null);
+      if (!swRegPromise) {{
+        swRegPromise = navigator.serviceWorker.register("/sw.js").catch(() => null);
+      }}
+      return swRegPromise;
+    }}
+
+    async function refreshPushUi() {{
+      const reg = await getSwReg();
+      if (!reg) {{
+        pushStatusEl.textContent = isIos && !isStandalone
+          ? "Add this site to your iPhone/iPad Home Screen first to enable push notifications."
+          : "Browser push notifications are not supported on this device/browser.";
+        pushEnableBtn.disabled = true;
+        return;
+      }}
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {{
+        pushBtn.textContent = "🔔 Alerts Active";
+        pushUnsubBtn.style.display = "block";
+        pushStatusEl.textContent = "Subscribed — you will be alerted on matching flyable days.";
+      }} else {{
+        pushBtn.textContent = "🔔 Flyable Day Alerts";
+        pushUnsubBtn.style.display = "none";
+      }}
+    }}
+    refreshPushUi().catch(() => {{}});
+
+    pushEnableBtn.onclick = async () => {{
+      try {{
+        pushStatusEl.textContent = "Requesting notification permission…";
+        const reg = await getSwReg();
+        if (!reg) {{
+          pushStatusEl.textContent = "Push notifications require a supported browser (or Home Screen PWA on iOS).";
+          return;
+        }}
+        const perm = await Notification.requestPermission();
+        if (perm !== "granted") {{
+          pushStatusEl.textContent = "Permission denied — enable notifications in your browser settings.";
+          return;
+        }}
+        const existingSub = await reg.pushManager.getSubscription();
+        let sub = existingSub;
+        if (!sub) {{
+          const keyResp = await fetch(`${{PUSH_API_BASE}}/vapid-public-key`);
+          if (!keyResp.ok) throw new Error("Failed to load push server key");
+          const keyData = await keyResp.json();
+          sub = await reg.pushManager.subscribe({{
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+          }});
+        }}
+        const site = pushSiteSel.value || "ANY";
+        const presetKey = pushPresetSel.value || "standard";
+        const preset = PUSH_PRESETS[presetKey] || PUSH_PRESETS.standard;
+        const saveResp = await fetch(`${{PUSH_API_BASE}}/subscribe`, {{
+          method: "POST",
+          headers: {{ "Content-Type": "application/json" }},
+          body: JSON.stringify({{
+            subscription: sub.toJSON(),
+            site,
+            min_flyability: preset.min_flyability,
+            min_wstar: preset.min_wstar,
+            send_welcome: !existingSub,
+          }}),
+        }});
+        if (!saveResp.ok) throw new Error(`Server returned HTTP ${{saveResp.status}}`);
+        try {{
+          localStorage.setItem("push_site", site);
+          localStorage.setItem("push_preset", presetKey);
+        }} catch (_e) {{}}
+        pushBtn.textContent = "🔔 Alerts Active";
+        pushUnsubBtn.style.display = "block";
+        pushStatusEl.textContent = existingSub
+          ? `Preferences updated (${{site}}, w* ≥ ${{preset.min_wstar}} m/s, Fly ≥ ${{preset.min_flyability}}%).`
+          : `Subscribed! Welcome push sent (${{site}}, w* ≥ ${{preset.min_wstar}} m/s, Fly ≥ ${{preset.min_flyability}}%).`;
+      }} catch (err) {{
+        pushStatusEl.textContent = `Could not enable alerts: ${{err.message || err}}`;
+      }}
+    }};
+
+    pushUnsubBtn.onclick = async () => {{
+      try {{
+        const reg = await getSwReg();
+        const sub = reg ? await reg.pushManager.getSubscription() : null;
+        if (sub) {{
+          await fetch(`${{PUSH_API_BASE}}/unsubscribe`, {{
+            method: "POST",
+            headers: {{ "Content-Type": "application/json" }},
+            body: JSON.stringify({{ endpoint: sub.endpoint }}),
+          }}).catch(() => {{}});
+          await sub.unsubscribe();
+        }}
+        pushBtn.textContent = "🔔 Flyable Day Alerts";
+        pushUnsubBtn.style.display = "none";
+        pushStatusEl.textContent = "Unsubscribed — you won't receive push alerts anymore.";
+      }} catch (err) {{
+        pushStatusEl.textContent = `Could not unsubscribe: ${{err.message || err}}`;
+      }}
+    }};
+
     window.addEventListener("resize", () => {{
       const fr = DATA.frames[activeFrame];
       if (!fr) return;
@@ -1263,4 +1539,5 @@ def build_thermal_map_html(
 </html>
 """
     output_html.write_text(html, encoding="utf-8")
+    write_forecast_summary_json(payload, output_html.with_name("summary.json"))
     return output_html

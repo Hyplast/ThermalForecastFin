@@ -26,3 +26,6 @@ site/
 !data/processed/aws_bias_log.parquet
 !data/processed/jokioinen_bias_log.parquet
 archive_finland*.zip
+!static/*.png
+.wrangler/
+node_modules/
