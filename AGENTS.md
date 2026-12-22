@@ -23,7 +23,7 @@ Since 2026-12-22 the build is triggered **from the operator's Mac mini by a Herm
   Behaviour: POST `workflow_dispatch` to `daily-forecast.yml` → wait 240 s → GET `https://thermal-forecast-watchdog.sseveri.workers.dev` →
   `ok:true` ⇒ silent exit; trigger failure or `ok:false` ⇒ retry once, then print an alert containing watchdog `issues` and the latest Actions run URL.
 - **Auth:** script reads `THERMAL_GH_TOKEN` from env or `~/.hermes/.env` (fine-grained PAT intended, *Actions: read/write* on this repo only); if absent it falls back to the `gh` CLI login on the Mac.
-- **Pending:** the old GitHub `schedule:` entries in `daily-forecast.yml` (`17 3`, `17 4`, `17 9` UTC) are **still present** and must be removed to avoid duplicate runs alongside the Hermes 06:15/11:15 triggers. Keep `push` (workflow-file path) and `workflow_dispatch`.
+- **GitHub triggers:** old GitHub `schedule:` entries have been removed from `.github/workflows/daily-forecast.yml`; only `workflow_dispatch` (used by Hermes / manual runs) and `push` (workflow-file path only) remain.
 
 ## Watchdog
 

@@ -1,13 +1,8 @@
 name: Daily Thermal Forecast (ennuste.dronehinaus.eu)
 
 on:
-  schedule:
-    # 05:17 EET (winter) / 06:17 EEST (summer) — early morning briefing (off-peak :17 avoids GitHub :00/:30 drops)
-    - cron: "17 3 * * *"
-    # 06:17 EET (winter) / 07:17 EEST (summer) — fresh 03Z MEPS morning update & automatic backup slot
-    - cron: "17 4 * * *"
-    # 11:17 EET (winter) / 12:17 EEST (summer) — midday refresh with newer MEPS run
-    - cron: "17 9 * * *"
+  # Scheduled runs are triggered via workflow_dispatch by Hermes on the Mac mini
+  # (see AGENTS.md). Keep push on this workflow file for immediate verification on edits.
   push:
     branches: [main]
     paths:
