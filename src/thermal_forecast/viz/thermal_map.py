@@ -469,6 +469,7 @@ def build_thermal_map_html(
             {
                 "valid_utc": iso_z(valid_dt),
                 "label": f"{loc_dt.strftime('%Y-%m-%d %H:%M')} {tz_abbr} ({valid_dt.strftime('%H:%MZ')})",
+                "label_short": f"{loc_dt.strftime('%d.%m %H:%M')} {tz_abbr}",
                 "local_hhmm": loc_hhmm,
                 "lead_h": round(lead_h, 1) if lead_h is not None else None,
                 "sw_med": round(sw_med, 0),
@@ -562,7 +563,7 @@ def build_thermal_map_html(
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     * {{ box-sizing: border-box; }}
-    html, body, #map {{ margin: 0; padding: 0; width: 100%; height: 100%; background: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
+    html, body, #map {{ margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
     .panel {{
       position: absolute; z-index: 1000;
       background: rgba(15, 23, 42, 0.90);
@@ -571,22 +572,23 @@ def build_thermal_map_html(
       border: 1px solid rgba(148, 163, 184, 0.25);
       border-radius: 12px;
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
-      padding: 12px 14px;
+      padding: 10px 12px;
     }}
-    #sidebar {{ top: 12px; left: 12px; width: 272px; max-height: calc(100% - 104px); overflow-y: auto; }}
-    #sidebar h1 {{ font-size: 14px; margin: 0 0 2px; font-weight: 700; }}
-    #sidebar .sub {{ font-size: 11px; color: #94a3b8; margin-bottom: 8px; }}
-    .section-title {{ font-size: 10px; text-transform: uppercase; letter-spacing: 0.8px; color: #94a3b8; margin: 9px 0 5px; font-weight: 600; }}
+    #sidebar {{ top: 12px; left: 12px; width: 294px; max-height: calc(100% - 84px); overflow-y: auto; }}
+    #sidebar h1 {{ font-size: 14px; margin: 0 0 1px; font-weight: 700; }}
+    #sidebar .sub {{ font-size: 10.5px; color: #94a3b8; margin-bottom: 6px; }}
+    .section-title {{ font-size: 10px; text-transform: uppercase; letter-spacing: 0.7px; color: #94a3b8; margin: 7px 0 4px; font-weight: 600; }}
+    #layer-buttons {{ display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }}
     .layer-btn {{
       display: block; width: 100%; text-align: left;
       background: rgba(30, 41, 59, 0.78); color: #e2e8f0;
-      border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 8px;
-      padding: 6px 10px; margin-bottom: 4px; cursor: pointer;
-      font-size: 12px; transition: all 0.15s;
+      border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 7px;
+      padding: 5px 6px; margin-bottom: 0; cursor: pointer;
+      font-size: 11px; line-height: 1.2; transition: all 0.15s;
     }}
     .layer-btn:hover {{ background: rgba(51, 65, 85, 0.92); }}
     .layer-btn.active {{ background: #2563eb; border-color: #60a5fa; color: #fff; font-weight: 600; }}
-    .toggle-row {{ display: flex; align-items: center; gap: 7px; font-size: 12px; margin: 3px 0; cursor: pointer; color: #cbd5e1; }}
+    .toggle-row {{ display: flex; align-items: center; gap: 6px; font-size: 11.5px; margin: 2px 0; cursor: pointer; color: #cbd5e1; }}
     .toggle-row input {{ accent-color: #3b82f6; cursor: pointer; }}
     .slider-row {{ display: flex; align-items: center; gap: 8px; font-size: 11px; color: #cbd5e1; }}
     .slider-row input {{ flex: 1; accent-color: #3b82f6; }}
@@ -660,10 +662,11 @@ def build_thermal_map_html(
     #modal-card img {{ max-width: 100%; border-radius: 8px; background: #fff; margin-top: 8px; }}
     #modal-close, #notam-modal-close {{ float: right; background: #334155; color: #fff; border: none; border-radius: 6px; padding: 5px 10px; cursor: pointer; }}
     .notam-item {{
-      border: 1px solid #334155; background: rgba(30, 41, 59, 0.7);
+      border: 1px solid #334155; background: rgba(30, 41, 59, 0.78);
       border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 12px; line-height: 1.45;
     }}
     .notam-item.poly {{ border-left: 3px solid #f97316; }}
+    #notam-meta, .notam-item span:not(.badge), .notam-item b {{ background: transparent; }}
     .notam-item a {{ color: #60a5fa; }}
     #notam-meta a {{ color: #60a5fa; }}
     .leaflet-popup-content-wrapper {{ background: #0f172a; color: #f1f5f9; border: 1px solid #475569; }}
@@ -675,23 +678,27 @@ def build_thermal_map_html(
       margin-top: 6px; width: 100%; padding: 5px 8px; border-radius: 6px;
       background: #2563eb; color: #fff; border: none; font-size: 11px; font-weight: 600; cursor: pointer;
     }}
-    #attrib-note {{ position: absolute; bottom: 4px; left: 12px; z-index: 900; font-size: 10px; color: #e2e8f0; background: rgba(15,23,42,0.72); padding: 2px 6px; border-radius: 4px; }}
+    #attrib-note {{ position: absolute; bottom: 4px; left: 12px; z-index: 900; font-size: 10px; color: #e2e8f0; background: rgba(15,23,42,0.78); padding: 2px 6px; border-radius: 4px; }}
     #mobile-menu-btn {{
-      display: none; position: absolute; top: 10px; left: 10px; z-index: 1100;
+      display: none; position: absolute; top: 10px; left: 10px; z-index: 1250;
       background: rgba(15,23,42,0.92); color: #f8fafc; border: 1px solid #475569;
       border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 700; cursor: pointer;
     }}
     @media (max-width: 768px) {{
       #mobile-menu-btn {{ display: block; }}
-      #sidebar {{ display: none; top: 52px; left: 10px; width: calc(100% - 20px); max-height: 62vh; }}
+      #sidebar {{ display: none; z-index: 1200; top: 50px; left: 8px; width: calc(100vw - 16px); max-height: calc(100vh - 132px); }}
       #sidebar.mobile-open {{ display: block; }}
-      #legend {{ top: 10px; right: 10px; width: 165px; padding: 8px 10px; }}
+      #sidebar.mobile-open ~ #legend {{ display: none; }}
+      #legend {{ z-index: 950; top: 10px; right: 8px; width: 158px; padding: 7px 9px; }}
       #legend .desc {{ display: none; }}
-      #meteogram-drawer {{ left: 10px; right: 10px; bottom: 78px; width: auto; max-height: 45vh; overflow-y: auto; }}
-      #timebar {{ bottom: 20px; width: calc(100% - 20px); padding: 8px 10px; gap: 6px; }}
-      #timelabel {{ font-size: 10px; }}
-      .layer-btn {{ padding: 9px 10px; font-size: 13px; }}
-      #attrib-note {{ font-size: 8.5px; left: 6px; bottom: 2px; }}
+      #meteogram-drawer {{ left: 8px; right: 8px; bottom: 78px; width: auto; max-height: 48vh; overflow-y: auto; z-index: 1150; }}
+      #timebar {{ left: 8px; right: 8px; transform: none; width: auto; max-width: calc(100vw - 16px); bottom: 24px; padding: 6px 8px; gap: 6px; }}
+      #playbtn {{ padding: 5px 8px; font-size: 11px; min-width: 56px; }}
+      #timelabel {{ font-size: 10.5px; flex-shrink: 0; }}
+      .layer-btn {{ padding: 7px 7px; font-size: 11.5px; }}
+      .leaflet-bottom.leaflet-right {{ bottom: 72px !important; }}
+      .leaflet-control-attribution {{ display: none; }}
+      #attrib-note {{ font-size: 8px; left: 6px; right: 6px; bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
     }}
   </style>
 </head>
@@ -748,7 +755,7 @@ def build_thermal_map_html(
     <span id="timelabel"></span>
   </div>
 
-  <div id="attrib-note">© FMI Open Data, SYKE CORINE 2024 &amp; EUMETSAT (CC BY 4.0) | Airspace/NOTAM: Fintraffic ANS (ais.fi — verify at sky.fintraffic.fi)</div>
+  <div id="attrib-note">© FMI, SYKE CORINE 2024 &amp; EUMETSAT (CC BY 4.0) | NOTAM: ais.fi (verify sky.fintraffic.fi) | Map: OpenTopoMap/OSM</div>
 
   <div id="modal">
     <div id="modal-card">
@@ -927,7 +934,7 @@ def build_thermal_map_html(
     }}
 
     function makeSvgChart(title, labels, seriesList, yMax, unit, statuses = null) {{
-      const W = 420, H = 82, padL = 34, padR = 10, padT = 16, padB = 16;
+      const W = 420, H = 82, padL = 44, padR = 10, padT = 16, padB = 16;
       const pw = W - padL - padR, ph = H - padT - padB;
       const n = labels.length;
       const xAt = i => n > 1 ? padL + (i / (n - 1)) * pw : padL + pw / 2;
@@ -935,8 +942,8 @@ def build_thermal_map_html(
 
       let out = `<svg class="meteo-svg" viewBox="0 0 ${{W}} ${{H}}">`;
       out += `<text x="${{padL}}" y="11" fill="#e2e8f0" font-size="9.5" font-weight="600">${{title}}</text>`;
-      out += `<text x="${{padL - 4}}" y="${{padT + 6}}" fill="#94a3b8" font-size="8" text-anchor="end">${{Math.round(yMax)}}</text>`;
-      out += `<text x="${{padL - 4}}" y="${{padT + ph}}" fill="#94a3b8" font-size="8" text-anchor="end">0</text>`;
+      out += `<text x="${{padL - 6}}" y="${{padT + 6}}" fill="#94a3b8" font-size="8.5" text-anchor="end">${{Math.round(yMax)}}</text>`;
+      out += `<text x="${{padL - 6}}" y="${{padT + ph}}" fill="#94a3b8" font-size="8.5" text-anchor="end">0</text>`;
       out += `<line x1="${{padL}}" y1="${{padT}}" x2="${{W - padR}}" y2="${{padT}}" stroke="#334155" stroke-width="0.7"/>`;
       out += `<line x1="${{padL}}" y1="${{padT + ph}}" x2="${{W - padR}}" y2="${{padT + ph}}" stroke="#475569" stroke-width="0.8"/>`;
 
@@ -1001,6 +1008,7 @@ def build_thermal_map_html(
     }}
 
     window.openMeteogram = function(icao) {{
+      map.closePopup();
       activeSite = icao;
       siteSel.value = icao;
       document.getElementById("meteogram-drawer").classList.add("open");
@@ -1034,8 +1042,10 @@ def build_thermal_map_html(
       }}
       renderLegend();
 
+      const isMobile = window.innerWidth <= 768;
       const leadTxt = fr.lead_h != null ? ` (T+${{fr.lead_h}}h)` : "";
-      document.getElementById("timelabel").textContent = `${{fr.label}}${{leadTxt}}`;
+      document.getElementById("timelabel").textContent =
+        isMobile ? (fr.label_short || fr.local_hhmm) : `${{fr.label}}${{leadTxt}}`;
       let mlHtml = "";
       if (DATA.ml && DATA.ml.thermal_top_m) {{
         const tt = DATA.ml.thermal_top_m;
@@ -1238,6 +1248,14 @@ def build_thermal_map_html(
       mobBtn.textContent = sb.classList.contains("mobile-open") ? "✕ Close" : "☰ Layers";
     }};
 
+    window.addEventListener("resize", () => {{
+      const fr = DATA.frames[activeFrame];
+      if (!fr) return;
+      const isMobile = window.innerWidth <= 768;
+      const leadTxt = fr.lead_h != null ? ` (T+${{fr.lead_h}}h)` : "";
+      document.getElementById("timelabel").textContent =
+        isMobile ? (fr.label_short || fr.local_hhmm) : `${{fr.label}}${{leadTxt}}`;
+    }});
     render();
     map.fitBounds(DATA.bounds, {{ padding: [20, 20] }});
   </script>

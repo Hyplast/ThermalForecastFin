@@ -509,13 +509,30 @@ def attach_ml_2d_fields(fields_2d: dict[str, Any], model_path: Path) -> dict[str
         if preds is None:
             continue
         land_scale = np.clip(1.0 - f.get("water_frac_2d", np.zeros((ny, nx))), 0.0, 1.0)
+        sw_2d = f.get("sw_wm2", np.full((ny, nx), 500.0))
+        w_2d = f.get("w_star_ms", np.full((ny, nx), 1.5))
+        sw_gate = np.clip((np.nan_to_num(sw_2d, nan=0.0) - 40.0) / 140.0, 0.0, 1.0)
+        w_gate = np.clip(np.nan_to_num(w_2d, nan=0.0) / 0.50, 0.0, 1.0)
+        snow_gate = 0.0 if snow_val >= 5.0 else float(np.clip(1.0 - snow_val / 5.0, 0.0, 1.0))
+        conv_gate = sw_gate * w_gate * snow_gate
+
         tt = preds["thermal_top_m"]
         cl = preds["pg_climb_ms"]
-        f["ml_thermal_top_m"] = np.maximum(elev.reshape(ny, nx), tt["p50"].reshape(ny, nx))
-        f["ml_thermal_top_uncert_m"] = ((tt["p90"] - tt["p10"]) / 2.0).reshape(ny, nx)
-        f["ml_pg_climb_ms"] = (cl["p50"].reshape(ny, nx)) * land_scale
+        zi_arr = f["zi_m_agl"]
+        f["ml_thermal_top_m"] = np.where(
+            conv_gate > 0.05,
+            np.maximum(
+                elev.reshape(ny, nx),
+                tt["p50"].reshape(ny, nx) * conv_gate + zi_arr * (1.0 - conv_gate),
+            ),
+            zi_arr,
+        )
+        f["ml_thermal_top_uncert_m"] = ((tt["p90"] - tt["p10"]) / 2.0).reshape(ny, nx) * conv_gate
+        f["ml_pg_climb_ms"] = np.where(
+            conv_gate > 0.05, cl["p50"].reshape(ny, nx) * land_scale * conv_gate, 0.0
+        )
         if "flyability_prob" in preds:
-            f["ml_flyability_pct"] = (preds["flyability_prob"]["p50"].reshape(ny, nx) * 100.0) * land_scale
+            f["ml_flyability_pct"] = (preds["flyability_prob"]["p50"].reshape(ny, nx) * 100.0) * land_scale * conv_gate
             fields_2d["has_ml_flyability"] = True
 
     fields_2d["has_ml_2d"] = True

@@ -22,7 +22,7 @@ radiosonde:
 
 sites:
   EFRY:
-    name: "Rayskala"
+    name: "Räyskälä"
     lat: 60.7447
     lon: 24.1078
     elev_m: 124
@@ -34,13 +34,13 @@ sites:
     elev_m: 116
     runways_deg: [140, 320]
   EFOP:
-    name: "Oripaa"
+    name: "Oripää"
     lat: 60.8794
     lon: 22.7461
     elev_m: 95
     runways_deg: [140, 320]
   EFJM:
-    name: "Jamijarvi"
+    name: "Jämijärvi"
     lat: 61.7789
     lon: 22.7164
     elev_m: 154
@@ -52,13 +52,13 @@ sites:
     elev_m: 112
     runways_deg: [90, 270, 40, 220]
   EFHV:
-    name: "Hyvinkaa"
+    name: "Hyvinkää"
     lat: 60.6544
     lon: 24.8811
     elev_m: 131
     runways_deg: [40, 220, 120, 300]
   KARK:
-    name: "Karkola"
+    name: "Kärkölä"
     lat: 60.8638
     lon: 25.1426
     elev_m: 86

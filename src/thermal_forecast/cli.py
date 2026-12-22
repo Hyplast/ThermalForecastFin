@@ -257,6 +257,9 @@ def _run_daylight_forecast(
         )
         preds = predict_quantiles(model_path, feats)
         if preds is not None:
+            sw_mid = float(sfc_mid.get("radiation_global_wm2", 0.0) or 0.0)
+            if mid_diag["regime"] != "convective_day" and sw_mid < 80.0 and "flyability_prob" in preds:
+                preds["flyability_prob"] = {"p10": 0.0, "p50": 0.0, "p90": 0.0}
             ml_forecast = {**preds, "regime": mid_diag["regime"]}
 
     live_notams = fetch_live_finland_notams(fdate, cache_dir=raw_dir)

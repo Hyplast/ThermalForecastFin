@@ -234,3 +234,50 @@ def test_map_embeds_satellite_and_live_notams(tmp_path: Path) -> None:
     data = json.loads(re.search(r"const DATA = (\{.*\});", html).group(1))
     assert len(data["live_notams"]["geojson"]["features"]) == 1
     assert data["live_notams"]["active_feature_count"] == 1
+    for ui_tok in ("label_short", "map.closePopup()", "grid-template-columns: 1fr 1fr"):
+        assert ui_tok in html, f"missing {ui_tok}"
+    assert data["site_series"]["EFRY"]["name"] == "Räyskälä"
+    assert data["site_series"]["EFJM"]["name"] == "Jämijärvi"
+    assert data["site_series"]["EFOP"]["name"] == "Oripää"
+    assert data["site_series"]["EFHV"]["name"] == "Hyvinkää"
+    assert data["site_series"]["KARK"]["name"] == "Kärkölä"
+
+
+def test_winter_ml_flyability_gating() -> None:
+    from thermal_forecast.physics.grid2d import attach_ml_2d_fields
+
+    model_path = REPO_ROOT / "data" / "processed" / "models" / "thermal_quantile_lgbm.joblib"
+    if not model_path.exists():
+        pytest.skip("trained quantile model not present")
+
+    ny, nx = 4, 4
+    def _step(sw: float, w: float, t: float, td: float, zi: float) -> dict[str, np.ndarray]:
+        return {
+            "t2m_c": np.full((ny, nx), t),
+            "td2m_c": np.full((ny, nx), td),
+            "lcl_m_agl": np.full((ny, nx), max(10.0, 125.0 * (t - td))),
+            "zi_m_agl": np.full((ny, nx), zi),
+            "w_star_ms": np.full((ny, nx), w),
+            "sw_wm2": np.full((ny, nx), sw),
+            "wind_speed_ms": np.full((ny, nx), 2.5),
+            "wind_gust_ms": np.full((ny, nx), 4.0),
+            "tcc_pct": np.full((ny, nx), 30.0),
+            "water_frac_2d": np.zeros((ny, nx)),
+            "elev_m": np.full((ny, nx), 100.0),
+        }
+
+    fields = {
+        "valid_times": [
+            dt.datetime(2026, 12, 23, 12, 0, tzinfo=dt.timezone.utc),
+            dt.datetime(2026, 6, 15, 12, 0, tzinfo=dt.timezone.utc),
+        ],
+        "snow_cm": 0.0,
+        "steps": [
+            _step(sw=8.0, w=0.0, t=1.0, td=0.5, zi=50.0),
+            _step(sw=600.0, w=2.0, t=22.0, td=10.0, zi=1600.0),
+        ],
+    }
+    attach_ml_2d_fields(fields, model_path)
+    assert np.all(fields["steps"][0]["ml_flyability_pct"] == 0.0)
+    assert np.all(fields["steps"][0]["ml_pg_climb_ms"] == 0.0)
+    assert float(np.mean(fields["steps"][1]["ml_flyability_pct"])) > 20.0
