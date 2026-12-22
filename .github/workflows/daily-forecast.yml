@@ -2,10 +2,16 @@ name: Daily Thermal Forecast (ennuste.dronehinaus.eu)
 
 on:
   schedule:
-    # 06:30 EEST (05:30 EET) — morning briefing
-    - cron: "30 3 * * *"
-    # 12:30 EEST (11:30 EET) — midday refresh with newer MEPS run
-    - cron: "30 9 * * *"
+    # 05:17 EET (winter) / 06:17 EEST (summer) — early morning briefing (off-peak :17 avoids GitHub :00/:30 drops)
+    - cron: "17 3 * * *"
+    # 06:17 EET (winter) / 07:17 EEST (summer) — fresh 03Z MEPS morning update & automatic backup slot
+    - cron: "17 4 * * *"
+    # 11:17 EET (winter) / 12:17 EEST (summer) — midday refresh with newer MEPS run
+    - cron: "17 9 * * *"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/daily-forecast.yml"
   workflow_dispatch:
     inputs:
       forecast_date:
@@ -22,7 +28,7 @@ permissions:
 
 concurrency:
   group: thermal-forecast-deploy
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   CF_PAGES_PROJECT: ennuste-dronehinaus-eu
@@ -58,7 +64,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/processed/jokioinen_bias_log.parquet data/processed/aws_bias_log.parquet || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore: update daily MEPS bias logs [skip ci]"
+            git commit -m "chore: update daily MEPS bias logs"
+            git pull --rebase origin main || true
             git push || true
           fi
 
