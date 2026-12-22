@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "thermal-forecast-watchdog",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-22",
+  "workers_dev": true,
+  "triggers": {
+    "crons": [
+      "45 4 * * *",
+      "45 9 * * *"
+    ]
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true
+    }
+  },
+  "send_email": [
+    {
+      "name": "EMAIL",
+      "destination_address": "sseveri@gmail.com"
+    }
+  ],
+  "vars": {
+    "SITE_URL": "https://ennuste.dronehinaus.eu",
+    "GITHUB_REPO": "Hyplast/ThermalForecastFin",
+    "FROM_EMAIL": "watchdog@watchdog.dronehinaus.eu",
+    "TO_EMAIL": "sseveri@gmail.com"
+  }
+}
