@@ -7,9 +7,7 @@ Everything an agent (Hermes, Antigravity, or any coding assistant) needs to know
 
 - **Repo:** `Hyplast/ThermalForecastFin` (branch `main`), public.
 - **Workflow:** `.github/workflows/daily-forecast.yml` — *Daily Thermal Forecast (ennuste.dronehinaus.eu)*.
-  Steps: checkout → Python 3.12 + `pip install -e ".[ml]"` → MEPS verification (`--skip-ensemble || true`) → commit updated
-  `data/processed/*bias_log.parquet` → generate map → `outputs/thermal_map.html` → `site/index.html` → `wrangler pages deploy site
-  --project-name=ennuste-dronehinaus-eu --branch=main`.
+  Steps: checkout → Python 3.12 + `pip install -e ".[ml]"` → restore `data/processed/*bias_log.parquet` from orphan `data` branch → MEPS verification (`--skip-ensemble || true`) → commit updated bias logs to the `data` branch (keeps `main` clean) → generate map → `outputs/thermal_map.html` + `outputs/summary.json` + `static/*` → `site/` → `wrangler pages deploy site --project-name=ennuste-dronehinaus-eu --branch=main` → `POST /dispatch` on `thermal-forecast-push`.
 - **Hosting:** Cloudflare Pages project `ennuste-dronehinaus-eu`, custom domain `ennuste.dronehinaus.eu`, direct upload (no Git integration).
 - **Secrets:** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` in GitHub Actions secrets.
 - **Note:** the workflow contains two `|| true` guards (MEPS verification step and bias-log `git push`) that swallow failures silently.

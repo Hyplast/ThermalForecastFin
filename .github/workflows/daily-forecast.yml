@@ -49,20 +49,37 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[ml]"
 
+      - name: Restore latest bias logs from data branch
+        run: |
+          if git fetch origin data:refs/remotes/origin/data 2>/dev/null; then
+            git checkout origin/data -- data/processed/jokioinen_bias_log.parquet data/processed/aws_bias_log.parquet || true
+          fi
+
       - name: Log daily Jokioinen & AWS MEPS verification (close train/serve gap)
         run: |
           python -m thermal_forecast.cli --skip-ensemble || true
 
-      - name: Persist updated bias logs back to repo
+      - name: Persist updated bias logs to data branch
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/processed/jokioinen_bias_log.parquet data/processed/aws_bias_log.parquet || true
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: update daily MEPS bias logs"
-            git pull --rebase origin main || true
-            git push || true
+          WORKTREE=$(mktemp -d)
+          if git fetch origin data:refs/remotes/origin/data 2>/dev/null; then
+            git worktree add -B data "$WORKTREE" origin/data
+          else
+            git worktree add --orphan -b data "$WORKTREE"
           fi
+          mkdir -p "$WORKTREE/data/processed"
+          cp data/processed/jokioinen_bias_log.parquet data/processed/aws_bias_log.parquet "$WORKTREE/data/processed/"
+          (
+            cd "$WORKTREE"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/processed/jokioinen_bias_log.parquet data/processed/aws_bias_log.parquet
+            if ! git diff --cached --quiet; then
+              git commit -m "chore: update daily MEPS bias logs"
+              git push origin data || true
+            fi
+          )
+          git worktree remove --force "$WORKTREE" || rm -rf "$WORKTREE"
 
       - name: Generate daylight thermal forecast map
         env:
